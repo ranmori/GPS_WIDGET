@@ -9,7 +9,7 @@ import { generateToday } from './today';
  * Watch the data folder and keep the widget in step with the files.
  *
  * An edit to today's own file is read back as-is (that file holds checkbox
- * state); an edit to recurring.json, a weekly file or a GPS file rebuilds
+ * state); an edit to a GPS file, recurring.json or a weekly file rebuilds
  * today's list. Writes this process made itself are ignored.
  */
 export function watchData(getDate: () => string, onChange: (file: TodayFile) => void): FSWatcher {
@@ -46,6 +46,8 @@ export function watchData(getDate: () => string, onChange: (file: TodayFile) => 
 
   const watcher = chokidar.watch(root, {
     ignoreInitial: true,
+    // Native filesystem events only: polling would wake the CPU constantly.
+    usePolling: false,
     awaitWriteFinish: { stabilityThreshold: 250, pollInterval: 50 },
     ignored: /(^|[\/\\])\../
   });

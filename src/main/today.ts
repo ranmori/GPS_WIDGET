@@ -1,6 +1,17 @@
-import type { RecurringFile, TodayFile, TodayItem, WeekFile, Weekday } from '../shared/types';
-import { readRecurring, readToday, readWeek, writeToday } from './store';
-import { toDateKey, toWeekKey, weekdayOf } from './dates';
+import type { GpsTask, RecurringFile, TodayFile, TodayItem, Weekday } from '../shared/types';
+import { readRecurring, readToday, writeToday } from './store';
+import { readGpsMonth, readGpsTasks } from './gps';
+import { addDays, toDateKey, toMonthKey, weekdayOf } from './dates';
+
+/** The months a day's view can reach into: last month, this month, next month. */
+function relevantMonths(date: string): string[] {
+  const [y, m] = date.split('-').map(Number);
+  return [
+    toMonthKey(new Date(y, m - 2, 1)),
+    toMonthKey(new Date(y, m - 1, 1)),
+    toMonthKey(new Date(y, m, 1))
+  ];
+}
 
 function recurringItems(recurring: RecurringFile | null, day: Weekday, date: string): TodayItem[] {
   if (!recurring) return [];
@@ -23,65 +34,102 @@ function recurringItems(recurring: RecurringFile | null, day: Weekday, date: str
     });
 }
 
-/** Week tasks due today or already overdue, excluding ones marked done. */
-function weekItems(week: WeekFile | null, date: string): TodayItem[] {
-  if (!week) return [];
-  return week.tasks
-    .filter((task) => !task.done && task.due <= date)
-    .map((task) => ({
-      id: `week:${task.id}`,
-      text: task.text,
-      done: false,
-      source: 'week' as const,
-      sourceId: task.id,
-      due: task.due,
-      priority: task.priority,
-      track: task.track,
-      overdue: task.due < date
-    }));
+function gpsItem(task: GpsTask, date: string): TodayItem {
+  return {
+    id: `gps:${task.id}`,
+    text: task.text,
+    done: task.done,
+    source: 'gps',
+    sourceId: task.id,
+    due: task.due,
+    priority: task.priority,
+    track: task.track,
+    overdue: task.due < date && !task.done
+  };
 }
 
 const PRIORITY_RANK = (p?: string) => (p && /^P[1-5]$/.test(p) ? Number(p[1]) : 9);
 
+/** Due date first, then priority: the order the plan itself implies. */
+function byDueThenPriority(a: TodayItem, b: TodayItem): number {
+  const due = (a.due ?? '').localeCompare(b.due ?? '');
+  if (due !== 0) return due;
+  const rank = PRIORITY_RANK(a.priority) - PRIORITY_RANK(b.priority);
+  if (rank !== 0) return rank;
+  if (a.time && b.time) return a.time.localeCompare(b.time);
+  if (a.time !== b.time) return a.time ? -1 : 1;
+  return (a.sourceId ?? '').localeCompare(b.sourceId ?? '');
+}
+
+/** Overdue work sits above the rest of the day. */
 function sortItems(items: TodayItem[]): TodayItem[] {
   return [...items].sort((a, b) => {
-    const aLate = Boolean(a.overdue), bLate = Boolean(b.overdue);
+    const aLate = Boolean(a.overdue);
+    const bLate = Boolean(b.overdue);
     if (aLate !== bLate) return aLate ? -1 : 1;
-    const rank = PRIORITY_RANK(a.priority) - PRIORITY_RANK(b.priority);
-    if (rank !== 0) return rank;
-    if (a.time && b.time) return a.time.localeCompare(b.time);
-    if (a.time !== b.time) return a.time ? -1 : 1;
-    return 0;
+    if (a.source !== b.source) {
+      // GPS tasks are the plan; recurring blocks are the backdrop.
+      if (a.source === 'manual' || b.source === 'manual') return a.source === 'manual' ? 1 : -1;
+      if (a.source !== b.source) return a.source === 'gps' ? -1 : 1;
+    }
+    return byDueThenPriority(a, b);
   });
 }
 
+const UP_NEXT_DAYS = 2;
+
 /**
- * Build today's list from recurring.json plus this week's tasks due today or
- * overdue. Existing checkbox state, edited text and manual items are kept.
+ * Build today's view from data/gps/YYYY-MM.md plus recurring.json:
+ *
+ *   items   recurring blocks for this weekday, every GPS task due today, and
+ *           any earlier GPS task still open (overdue)
+ *   upNext  GPS tasks due within the next two days
+ *
+ * Checkbox state and hand-added tasks from the existing day file are kept.
  */
 export function generateToday(date = toDateKey(), now = new Date()): TodayFile {
   const existing = readToday(date);
   const previous = new Map((existing?.items ?? []).map((item) => [item.id, item]));
+  const months = relevantMonths(date);
+  const tasks = readGpsTasks(months);
+  const horizon = addDays(date, UP_NEXT_DAYS);
 
-  const generated = [
-    ...recurringItems(readRecurring(), weekdayOf(now), date),
-    ...weekItems(readWeek(toWeekKey(now)), date)
-  ].map((item) => {
-    const prior = previous.get(item.id);
-    return prior ? { ...item, done: prior.done, text: prior.text } : item;
-  });
-
-  const generatedIds = new Set(generated.map((item) => item.id));
-  const manual = (existing?.items ?? []).filter(
-    (item) => item.source === 'manual' || !generatedIds.has(item.id)
+  const dueToday = tasks.filter((task) => task.due === date);
+  const overdue = tasks.filter((task) => task.due < date && !task.done);
+  // An overdue task ticked off earlier today stays visible until tomorrow.
+  const finishedToday = tasks.filter(
+    (task) => task.due < date && task.done && previous.has(`gps:${task.id}`)
   );
-  // Items whose source line disappeared are kept only if hand-made.
-  const kept = manual.filter((item) => item.source === 'manual');
+
+  const gps = [...overdue, ...finishedToday, ...dueToday].map((task) => gpsItem(task, date));
+
+  const generated = [...recurringItems(readRecurring(), weekdayOf(now), date), ...gps].map(
+    (item) => {
+      const prior = previous.get(item.id);
+      if (!prior) return item;
+      // The GPS file owns done-ness for GPS tasks; the day file owns the rest.
+      return item.source === 'gps'
+        ? { ...item, text: prior.text }
+        : { ...item, done: prior.done, text: prior.text };
+    }
+  );
+
+  const manual = (existing?.items ?? []).filter((item) => item.source === 'manual');
+
+  const upNext = tasks
+    .filter((task) => !task.done && task.due > date && task.due <= horizon)
+    .map((task) => ({ ...gpsItem(task, date), overdue: false }))
+    .sort(byDueThenPriority);
+
+  const warnings = months
+    .flatMap((month) => readGpsMonth(month)?.unparsed.map((u) => `${month}.md:${u.line} ${u.text}`) ?? []);
 
   const file: TodayFile = {
     date,
     generatedAt: now.toISOString(),
-    items: [...sortItems(generated), ...kept]
+    items: [...sortItems(generated), ...manual],
+    upNext,
+    ...(warnings.length ? { warnings } : {})
   };
   writeToday(file);
   return file;
@@ -89,5 +137,7 @@ export function generateToday(date = toDateKey(), now = new Date()): TodayFile {
 
 /** Today's file as it stands, generating it if this is the first look of the day. */
 export function loadToday(date = toDateKey(), now = new Date()): TodayFile {
-  return readToday(date) ?? generateToday(date, now);
+  const existing = readToday(date);
+  // Older files predate upNext; rebuild rather than render a half-empty view.
+  return existing && Array.isArray(existing.upNext) ? existing : generateToday(date, now);
 }

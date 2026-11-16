@@ -12,10 +12,16 @@ npm start        # build + run
 npm run dev      # vite dev server + electron, hot reload for the UI
 ```
 
-The window is frameless and transparent: drag it by the header, hit **Done** to
-hide it, and click the tray icon to bring it back. The tray menu also has
-*Rebuild today from files*, *Open data folder* and *Quit*. It registers itself
-to launch at login on first run.
+The window is frameless, opaque and always on top. It opens at the top right of
+your primary display with a 16px margin, and remembers wherever you drag it
+afterwards. Its height follows the content, up to 60% of the screen, and the
+list scrolls inside past that.
+
+- Drag it by the header, hit **Done** to hide it.
+- **Ctrl+Alt+T** or a tray click shows and hides it.
+- The tray menu has *Rebuild from GPS file*, *Open data folder* and *Quit*.
+- It launches at login with `--hidden`, so it starts in the tray and waits for
+  you rather than popping up over your desktop.
 
 To get a real installed app (so launch-at-login points at an .exe rather than
 `electron.exe`):
@@ -31,18 +37,43 @@ Everything lives in `%USERPROFILE%\gps-widget\data`, copied from this repo's
 
 | File | What it holds |
 | --- | --- |
-| `gps\YYYY-MM.md` | the month's Goals, Priorities and Steps, each step with a deadline |
-| `weeks\YYYY-Www.json` | that week's tasks, each with a deadline |
+| `gps\YYYY-MM.md` | **the source of truth**: the month's Goals, Priorities and Steps |
 | `recurring.json` | daily blocks by weekday (learning slot, LeetCode, project work, outreach, shadowing, weekly review) |
 | `today\YYYY-MM-DD.json` | the generated day list; checkbox state saves here |
+| `weeks\YYYY-Www.json` | a week's plan as `/plan-week` recorded it |
 
-Today's list = the recurring blocks for that weekday + this week's tasks due
-today or overdue. Overdue items sort to the top and are marked. Editing any of
-these files updates the widget within a second; checking off a weekly task also
-marks it done in the weekly file, which is what `/plan-week` reads later.
+The widget reads the GPS markdown directly, parsing lines of this shape:
+
+```
+- [ ] T-001 | Choose the RAG project domain | due: 2026-11-17 | P2 | ai
+```
+
+**Today** = the recurring blocks for that weekday + every GPS task due today +
+every earlier GPS task still open. Overdue ones sort to the top in red with a
+"3d late" chip. **Up next** below it lists GPS tasks due in the next two days.
+Both sort by due date, then priority, and each GPS task carries a due-date chip
+and its P1-P5 tag.
+
+Checking a task saves to `today\YYYY-MM-DD.json` **and** ticks `- [x]` on its
+line in the GPS file, so it is still done after a restart and still done
+tomorrow. Unticking it reverses both. A task ticked today stays on the list,
+struck through, until the day rolls over.
+
+Editing any of these files updates the widget within a second (chokidar, native
+filesystem events, no polling). Checklist lines in the GPS file that do not
+parse are counted at the bottom of the widget rather than skipped silently.
 
 Tasks you add in the widget live only in that day's file, so they never
 disappear when the list is rebuilt.
+
+## Battery
+
+- One timer in the UI: the clock, aligned to the minute, running only while the
+  window is visible. Hidden window, no timer.
+- `backgroundThrottling` left on, no continuous animations, no network calls,
+  devtools off in a packaged build.
+- File watching uses native OS events, never polling.
+- Single instance only; a second launch just shows the window already running.
 
 ## Planning the week
 

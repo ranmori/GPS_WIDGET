@@ -10,6 +10,7 @@ declare global {
       editTask(id: string, text: string): Promise<TodayFile>;
       deleteTask(id: string): Promise<TodayFile>;
       hideWindow(): void;
+      setContentHeight(height: number): void;
       dataDir(): Promise<string>;
       onToday(handler: (file: TodayFile) => void): () => void;
     };

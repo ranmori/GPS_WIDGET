@@ -1,6 +1,6 @@
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
-export type ItemSource = 'recurring' | 'week' | 'manual';
+export type ItemSource = 'recurring' | 'gps' | 'manual';
 
 /** One line in the Today checklist. */
 export interface TodayItem {
@@ -8,7 +8,7 @@ export interface TodayItem {
   text: string;
   done: boolean;
   source: ItemSource;
-  /** Task id in the weekly file (T-001) or block id in recurring.json. */
+  /** Task id in the GPS file (T-001) or block id in recurring.json. */
   sourceId?: string;
   /** YYYY-MM-DD */
   due?: string;
@@ -26,7 +26,37 @@ export interface TodayFile {
   /** YYYY-MM-DD */
   date: string;
   generatedAt: string;
+  /** Recurring blocks, GPS tasks due today, and overdue GPS tasks. */
   items: TodayItem[];
+  /** GPS tasks due in the next two days. */
+  upNext: TodayItem[];
+  /** Checklist lines in the GPS file that did not parse. */
+  warnings?: string[];
+}
+
+/** A task line parsed out of data/gps/YYYY-MM.md. */
+export interface GpsTask {
+  id: string;
+  text: string;
+  /** YYYY-MM-DD */
+  due: string;
+  /** P1..P5 */
+  priority?: string;
+  track?: string;
+  done: boolean;
+  /** YYYY-MM of the file it came from. */
+  month: string;
+  /** 1-based line number in that file. */
+  line: number;
+}
+
+export interface WindowState {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  /** True once the user has dragged the window themselves. */
+  moved: boolean;
 }
 
 export interface WeekTask {

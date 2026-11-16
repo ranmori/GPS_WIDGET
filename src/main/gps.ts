@@ -1,0 +1,100 @@
+import fs from 'fs';
+import path from 'path';
+import type { GpsTask } from '../shared/types';
+import { gpsPath } from './paths';
+import { markSelfWrite } from './store';
+
+/** `- [ ] T-001 | task text | due: 2026-11-17 | P2 | ai` */
+const TASK_LINE =
+  /^(\s*)-\s*\[( |x|X)\]\s*([A-Za-z][\w-]*)\s*\|\s*(.+?)\s*\|\s*due:\s*(\d{4}-\d{2}-\d{2})\s*(?:\|\s*(P[1-5])\s*)?(?:\|\s*([^|]+?)\s*)?$/;
+
+export interface ParsedGps {
+  month: string;
+  file: string;
+  tasks: GpsTask[];
+  /** Lines that look like tasks but could not be parsed — surfaced, never dropped. */
+  unparsed: { line: number; text: string }[];
+}
+
+export function parseGpsText(text: string, month: string, file: string): ParsedGps {
+  const tasks: GpsTask[] = [];
+  const unparsed: { line: number; text: string }[] = [];
+  const seen = new Set<string>();
+
+  text.split(/\r?\n/).forEach((raw, index) => {
+    const match = TASK_LINE.exec(raw);
+    if (!match) {
+      // A checklist line that does not fit the format is worth seeing.
+      if (/^\s*-\s*\[( |x|X)\]/.test(raw)) unparsed.push({ line: index + 1, text: raw.trim() });
+      return;
+    }
+    const [, , box, id, taskText, due, priority, track] = match;
+    if (seen.has(id)) {
+      unparsed.push({ line: index + 1, text: `duplicate id ${id}: ${raw.trim()}` });
+      return;
+    }
+    seen.add(id);
+    tasks.push({
+      id,
+      text: taskText,
+      due,
+      priority: priority || undefined,
+      track: track?.trim() || undefined,
+      done: box.toLowerCase() === 'x',
+      month,
+      line: index + 1
+    });
+  });
+
+  return { month, file, tasks, unparsed };
+}
+
+export function readGpsMonth(month: string): ParsedGps | null {
+  const file = gpsPath(month);
+  if (!fs.existsSync(file)) return null;
+  try {
+    return parseGpsText(fs.readFileSync(file, 'utf8'), month, file);
+  } catch (err) {
+    console.error(`[gps] could not read ${file}:`, err);
+    return null;
+  }
+}
+
+/**
+ * Every GPS task from the months given, later months overriding earlier ones
+ * if an id somehow appears twice.
+ */
+export function readGpsTasks(months: string[]): GpsTask[] {
+  const byId = new Map<string, GpsTask>();
+  for (const month of months) {
+    for (const task of readGpsMonth(month)?.tasks ?? []) byId.set(task.id, task);
+  }
+  return [...byId.values()];
+}
+
+/**
+ * Tick or untick a task's checkbox in its monthly file, leaving every other
+ * character of the file alone. The GPS file is the source of truth, so a task
+ * finished today is still finished tomorrow.
+ */
+export function setGpsTaskDone(task: GpsTask, done: boolean): boolean {
+  const file = gpsPath(task.month);
+  if (!fs.existsSync(file)) return false;
+  const text = fs.readFileSync(file, 'utf8');
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  const index = lines.findIndex((line) => {
+    const match = TASK_LINE.exec(line);
+    return match?.[3] === task.id;
+  });
+  if (index === -1) return false;
+  const updated = lines[index].replace(/\[( |x|X)\]/, done ? '[x]' : '[ ]');
+  if (updated === lines[index]) return false;
+  lines[index] = updated;
+  const tmp = `${file}.tmp`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(tmp, lines.join(eol), 'utf8');
+  fs.renameSync(tmp, file);
+  markSelfWrite(file);
+  return true;
+}

@@ -19,10 +19,16 @@ never hardcoded slashes, in any script you write.
 
 | File | Meaning |
 | --- | --- |
-| `gps\YYYY-MM.md` | the month's Goals, Priorities and Steps — the source of truth |
-| `weeks\YYYY-Www.json` | one week's tasks, each with a deadline |
+| `gps\YYYY-MM.md` | the month's Goals, Priorities and Steps — the source of truth, and what the widget reads |
+| `weeks\YYYY-Www.json` | one week's tasks, each with a deadline — a planning record |
 | `today\YYYY-MM-DD.json` | a day's generated checklist with checkbox state |
 | `recurring.json` | daily blocks by weekday — **not** your concern here |
+
+The widget builds its list from `gps\YYYY-MM.md` directly, and ticks a task's
+checkbox there when it is checked off. So a deadline you change only in the
+weekly file is a deadline the widget will never see: **every change of
+deadline, and every new task, must be written into the GPS file too.** The
+weekly file is the record of the plan; the GPS file is the plan.
 
 Recurring daily blocks belong to `recurring.json` and the widget adds them
 itself. Never copy them into a weekly file.
@@ -60,10 +66,12 @@ itself. Never copy them into a weekly file.
    If the previous weekly file does not exist, say so plainly and carry on with
    the GPS file alone.
 
-4. **Build the new weekly file.** Carry every slipped item forward with a new
-   deadline inside the target week, keeping its original ID and adding a note
-   that says where it slipped from (`"slipped from 2026-W47, was due
-   2026-11-19"`). Then add the GPS tasks for the target week. Rules:
+4. **Build the new weekly file, and update the GPS file to match.** Carry every
+   slipped item forward with a new deadline inside the target week, keeping its
+   original ID and adding a note that says where it slipped from (`"slipped
+   from 2026-W47, was due 2026-11-19"`). Edit that task's `due:` on its line in
+   `gps\YYYY-MM.md` to the new date, so the widget shows it on the right day.
+   Then add the GPS tasks for the target week. Rules:
    - **Every task has a `due` inside the target week.** No deadline, no task —
      if the GPS file leaves one out, pick the most sensible day, say in the
      summary that you chose it, and flag it.
@@ -110,7 +118,10 @@ itself. Never copy them into a weekly file.
    already has completed tasks in it.
 
 7. **Tick off the GPS file**: for each task finished last week, change `- [ ]`
-   to `- [x]` on its line in `gps\YYYY-MM.md`. Change nothing else in that file.
+   to `- [x]` on its line in `gps\YYYY-MM.md`. (The widget already ticks tasks
+   it checked off, so most of these will be done.) A task you add for the new
+   week goes into that month's file as a task line in the same format, under
+   the right week heading. Change nothing else in that file.
 
 8. **Report back in chat** (not in the file), short and concrete:
    - counts: done / slipped / carried / new;

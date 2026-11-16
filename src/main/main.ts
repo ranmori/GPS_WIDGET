@@ -1,49 +1,69 @@
-import { app, BrowserWindow, ipcMain, Menu, Tray, shell, nativeImage } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, Tray, shell, nativeImage } from 'electron';
 import path from 'path';
-import type { TodayFile, TodayItem } from '../shared/types';
-import { dataDir, ensureDirs, seedFrom } from './paths';
-import { readToday, readWeek, writeToday, writeWeek } from './store';
-import { generateToday, loadToday } from './today';
-import { toDateKey, toWeekKey } from './dates';
-import { watchData } from './watcher';
 import type { FSWatcher } from 'chokidar';
+import type { TodayFile, TodayItem, WindowState } from '../shared/types';
+import { dataDir, ensureDirs, seedFrom } from './paths';
+import { readToday, writeToday } from './store';
+import { readGpsTasks, setGpsTaskDone } from './gps';
+import { generateToday, loadToday } from './today';
+import { toDateKey, toMonthKey } from './dates';
+import { watchData } from './watcher';
+import { clampHeight, defaultBounds, isOnScreen, loadState, saveState } from './windowState';
 
 const isDev = process.env.GPS_WIDGET_DEV === '1';
+/** Login launches pass --hidden: start in the tray, show nothing. */
+const startHidden = process.argv.includes('--hidden');
+const TOGGLE_SHORTCUT = 'Control+Alt+T';
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let currentDate = toDateKey();
 let watcher: FSWatcher | null = null;
+let currentDate = toDateKey();
+let state: WindowState = { width: 380, height: 420, moved: false };
+let saveTimer: NodeJS.Timeout | null = null;
 
 function createWindow(): BrowserWindow {
+  const canRestore =
+    state.moved &&
+    state.x !== undefined &&
+    state.y !== undefined &&
+    isOnScreen(state.x, state.y, state.width);
+  const bounds = canRestore
+    ? { x: state.x, y: state.y, width: state.width, height: state.height }
+    : defaultBounds(state.width, state.height);
+
   const window = new BrowserWindow({
-    width: 380,
-    height: 560,
+    ...bounds,
     show: false,
     frame: false,
-    transparent: true,
-    hasShadow: false,
+    transparent: false,
+    backgroundColor: '#141620',
+    roundedCorners: true,
+    hasShadow: true,
     resizable: true,
     minWidth: 300,
-    minHeight: 240,
+    minHeight: 180,
+    maximizable: false,
+    fullscreenable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    backgroundColor: '#00000000',
-    roundedCorners: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      devTools: !app.isPackaged
+      // backgroundThrottling stays at its default (on): a hidden widget should
+      // cost nothing.
     }
   });
 
   window.setAlwaysOnTop(true, 'floating');
-  window.once('ready-to-show', () => window.show());
   window.on('closed', () => {
     win = null;
   });
-  // Open any stray link in the real browser rather than inside the widget.
+  window.on('moved', () => rememberBounds(true));
+  window.on('resize', () => rememberBounds(false));
   window.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url);
     return { action: 'deny' };
@@ -57,28 +77,37 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
+/** Remember where the user put the window, debounced to avoid disk churn. */
+function rememberBounds(moved: boolean): void {
+  if (!win || win.isMinimized()) return;
+  const bounds = win.getBounds();
+  state = {
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    moved: state.moved || moved
+  };
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    saveState(state);
+  }, 400);
+}
+
 function showWindow(): void {
   if (!win) win = createWindow();
   win.show();
   win.focus();
 }
 
-function createTray(): void {
-  const icon = nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', 'tray.png'));
-  tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
-  tray.setToolTip('Things to do Today');
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Show Today', click: () => showWindow() },
-      { label: 'Hide', click: () => win?.hide() },
-      { type: 'separator' },
-      { label: 'Rebuild today from files', click: () => push(generateToday(toDateKey())) },
-      { label: 'Open data folder', click: () => void shell.openPath(dataDir()) },
-      { type: 'separator' },
-      { label: 'Quit', click: () => app.exit(0) }
-    ])
-  );
-  tray.on('click', () => (win && win.isVisible() ? win.hide() : showWindow()));
+function hideWindow(): void {
+  win?.hide();
+}
+
+function toggleWindow(): void {
+  if (win && win.isVisible()) hideWindow();
+  else showWindow();
 }
 
 function push(file: TodayFile): TodayFile {
@@ -86,7 +115,24 @@ function push(file: TodayFile): TodayFile {
   return file;
 }
 
-/** Apply a change to today's items and save. */
+function createTray(): void {
+  const icon = nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', 'tray.png'));
+  tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+  tray.setToolTip('Things to do Today (Ctrl+Alt+T)');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Show Today (Ctrl+Alt+T)', click: () => showWindow() },
+      { label: 'Hide', click: () => hideWindow() },
+      { type: 'separator' },
+      { label: 'Rebuild from GPS file', click: () => push(generateToday(toDateKey())) },
+      { label: 'Open data folder', click: () => void shell.openPath(dataDir()) },
+      { type: 'separator' },
+      { label: 'Quit', click: () => app.exit(0) }
+    ])
+  );
+  tray.on('click', () => toggleWindow());
+}
+
 function mutate(fn: (items: TodayItem[]) => TodayItem[]): TodayFile {
   const file = loadToday(currentDate);
   const next: TodayFile = { ...file, items: fn([...file.items]) };
@@ -94,16 +140,24 @@ function mutate(fn: (items: TodayItem[]) => TodayItem[]): TodayFile {
   return next;
 }
 
-/** Keep the weekly file honest: a week task checked here is done there too. */
-function syncWeekTask(item: TodayItem | undefined, done: boolean): void {
-  if (!item || item.source !== 'week' || !item.sourceId) return;
-  const weekKey = toWeekKey();
-  const week = readWeek(weekKey);
-  if (!week) return;
-  const task = week.tasks.find((t) => t.id === item.sourceId);
-  if (!task || task.done === done) return;
-  task.done = done;
-  writeWeek(week);
+/** The three months a day's view can reach into. */
+function monthsAround(date: string): string[] {
+  const [y, m] = date.split('-').map(Number);
+  return [
+    toMonthKey(new Date(y, m - 2, 1)),
+    toMonthKey(new Date(y, m - 1, 1)),
+    toMonthKey(new Date(y, m, 1))
+  ];
+}
+
+/**
+ * A GPS task is ticked in the GPS file itself, so it is still done tomorrow;
+ * the day file keeps the same state so a restart shows the list unchanged.
+ */
+function syncGpsTask(item: TodayItem | undefined, done: boolean): void {
+  if (!item || item.source !== 'gps' || !item.sourceId) return;
+  const task = readGpsTasks(monthsAround(currentDate)).find((t) => t.id === item.sourceId);
+  if (task) setGpsTaskDone(task, done);
 }
 
 function registerIpc(): void {
@@ -112,9 +166,13 @@ function registerIpc(): void {
   ipcMain.handle('app:dataDir', () => dataDir());
 
   ipcMain.handle('today:toggle', (_e, id: string, done: boolean) => {
-    const file = mutate((items) => items.map((i) => (i.id === id ? { ...i, done } : i)));
-    syncWeekTask(file.items.find((i) => i.id === id), done);
-    return file;
+    syncGpsTask(
+      loadToday(currentDate).items.find((i) => i.id === id),
+      done
+    );
+    return mutate((items) =>
+      items.map((i) => (i.id === id ? { ...i, done, overdue: done ? false : i.overdue } : i))
+    );
   });
 
   ipcMain.handle('today:add', (_e, text: string) => {
@@ -140,7 +198,16 @@ function registerIpc(): void {
     mutate((items) => items.filter((i) => i.id !== id))
   );
 
-  ipcMain.on('window:hide', () => win?.hide());
+  ipcMain.on('window:hide', () => hideWindow());
+
+  // The renderer measures its content when the list changes; nothing polls.
+  ipcMain.on('window:contentHeight', (_e, height: number) => {
+    if (!win || !Number.isFinite(height)) return;
+    const bounds = win.getBounds();
+    const next = clampHeight(height, bounds);
+    if (Math.abs(bounds.height - next) < 2) return;
+    win.setBounds({ ...bounds, height: next }, false);
+  });
 }
 
 /** Roll over to the new day's file shortly after local midnight. */
@@ -158,8 +225,8 @@ function setLoginItem(): void {
   if (process.platform !== 'win32') return;
   app.setLoginItemSettings(
     app.isPackaged
-      ? { openAtLogin: true }
-      : { openAtLogin: true, path: process.execPath, args: [app.getAppPath()] }
+      ? { openAtLogin: true, args: ['--hidden'] }
+      : { openAtLogin: true, path: process.execPath, args: [app.getAppPath(), '--hidden'] }
   );
 }
 
@@ -171,16 +238,26 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     ensureDirs();
     seedFrom(path.join(app.getAppPath(), 'data'));
+    state = loadState();
     if (!readToday(currentDate)) generateToday(currentDate);
     registerIpc();
     win = createWindow();
+    if (!startHidden) win.once('ready-to-show', () => win?.show());
     createTray();
     setLoginItem();
     scheduleMidnight();
     watcher = watchData(() => currentDate, push);
+    if (!globalShortcut.register(TOGGLE_SHORTCUT, toggleWindow)) {
+      console.error(`[shortcut] ${TOGGLE_SHORTCUT} is taken by another app; use the tray icon`);
+    }
   });
 
   // The widget lives in the tray; closing the window must not quit it.
   app.on('window-all-closed', () => {});
-  app.on('before-quit', () => void watcher?.close());
+  app.on('before-quit', () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveState(state);
+    globalShortcut.unregisterAll();
+    void watcher?.close();
+  });
 }

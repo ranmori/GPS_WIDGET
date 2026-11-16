@@ -42,3 +42,9 @@ export function weekBounds(d: Date = new Date()): { start: string; end: string }
   sunday.setDate(monday.getDate() + 6);
   return { start: toDateKey(monday), end: toDateKey(sunday) };
 }
+
+/** `date` (YYYY-MM-DD) shifted by n days, as a date key. */
+export function addDays(date: string, n: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return toDateKey(new Date(y, m - 1, d + n));
+}

@@ -11,6 +11,7 @@ const api = {
     ipcRenderer.invoke('today:edit', id, text),
   deleteTask: (id: string): Promise<TodayFile> => ipcRenderer.invoke('today:delete', id),
   hideWindow: (): void => ipcRenderer.send('window:hide'),
+  setContentHeight: (height: number): void => ipcRenderer.send('window:contentHeight', height),
   dataDir: (): Promise<string> => ipcRenderer.invoke('app:dataDir'),
   /** Fired when the files on disk change, or at midnight rollover. */
   onToday: (handler: (file: TodayFile) => void): (() => void) => {
