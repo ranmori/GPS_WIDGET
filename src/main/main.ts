@@ -5,12 +5,15 @@ import { dataDir, ensureDirs, seedFrom } from './paths';
 import { readToday, readWeek, writeToday, writeWeek } from './store';
 import { generateToday, loadToday } from './today';
 import { toDateKey, toWeekKey } from './dates';
+import { watchData } from './watcher';
+import type { FSWatcher } from 'chokidar';
 
 const isDev = process.env.GPS_WIDGET_DEV === '1';
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let currentDate = toDateKey();
+let watcher: FSWatcher | null = null;
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -174,8 +177,10 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     setLoginItem();
     scheduleMidnight();
+    watcher = watchData(() => currentDate, push);
   });
 
   // The widget lives in the tray; closing the window must not quit it.
   app.on('window-all-closed', () => {});
+  app.on('before-quit', () => void watcher?.close());
 }

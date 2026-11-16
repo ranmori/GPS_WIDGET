@@ -21,6 +21,7 @@ function writeJson(file: string, value: unknown): void {
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
   fs.renameSync(tmp, file);
+  markSelfWrite(file);
 }
 
 export const readRecurring = () => readJson<RecurringFile>(recurringPath());
@@ -35,4 +36,16 @@ export function writeToday(file: TodayFile): void {
 export function writeWeek(file: WeekFile): void {
   ensureDirs();
   writeJson(weekPath(file.week), file);
+}
+
+/** Paths this process wrote recently, so the watcher can ignore its own echo. */
+const selfWrites = new Map<string, number>();
+
+export function markSelfWrite(file: string): void {
+  selfWrites.set(path.resolve(file), Date.now());
+}
+
+export function wasSelfWrite(file: string, withinMs = 1500): boolean {
+  const at = selfWrites.get(path.resolve(file));
+  return at !== undefined && Date.now() - at < withinMs;
 }
