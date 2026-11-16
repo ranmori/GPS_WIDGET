@@ -103,17 +103,21 @@ function Row({
   today,
   editable,
   checkable,
+  selected,
   onToggle,
   onEdit,
-  onDelete
+  onDelete,
+  onSelect
 }: {
   item: TodayItem;
   today: string;
   editable: boolean;
   checkable: boolean;
+  selected: boolean;
   onToggle: (done: boolean) => void;
   onEdit: (text: string) => void;
   onDelete: () => void;
+  onSelect: () => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -130,9 +134,11 @@ function Row({
 
   const due = item.source === 'recurring' ? null : dueLabel(item.due, today);
   const timing = item.time ?? (item.minutes ? `${item.minutes} min` : null);
+  // e.g. "BEHAVIORAL · 30 min" under the interview prep block.
+  const meta = [item.label, timing].filter(Boolean).join(' · ');
 
   return (
-    <li className={`row${item.done ? ' done' : ''}`}>
+    <li className={`row${item.done ? ' done' : ''}${selected ? ' selected' : ''}`}>
       <label className="check">
         <input
           type="checkbox"
@@ -166,12 +172,24 @@ function Row({
             }}
           />
         )}
-        {timing && <div className="timing">{timing}</div>}
+        {meta && <div className="timing">{meta}</div>}
       </div>
+
+      {item.link && (
+        <button
+          type="button"
+          className="link-btn"
+          title={item.link}
+          aria-label={`Open link for ${item.text}`}
+          onClick={() => void window.todayApi.openLink(item.link as string)}
+        >
+          ↗
+        </button>
+      )}
 
       {editable && draft === null ? (
         <span className="row-actions">
-          <button type="button" title="Rename" onClick={() => setDraft(item.text)}>
+          <button type="button" title="Edit text and link" onClick={onSelect}>
             ✎
           </button>
           <button type="button" title="Delete" onClick={onDelete}>
@@ -191,6 +209,10 @@ export default function App() {
   const [file, setFile] = useState<TodayFile | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [newText, setNewText] = useState('');
+  const [newLink, setNewLink] = useState('');
+  const [linkError, setLinkError] = useState(false);
+  /** The task being edited in the panel, if any. */
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const addRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -202,29 +224,79 @@ export default function App() {
     if (panelOpen) addRef.current?.focus();
   }, [panelOpen]);
 
-  const submitNew = useCallback(async () => {
-    const text = newText.trim();
-    if (!text) return;
-    setFile(await window.todayApi.addTask(text));
-    setNewText('');
-    addRef.current?.focus();
-  }, [newText]);
-
   const items = file?.items ?? [];
   const upNext = file?.upNext ?? [];
   const today = file?.date ?? '';
   const remaining = useMemo(() => items.filter((i) => !i.done).length, [items]);
+  const selected = useMemo(
+    () => [...items, ...upNext].find((i) => i.id === selectedId) ?? null,
+    [items, upNext, selectedId]
+  );
+
+  /** https only, matching what the main process will accept. */
+  const checkLink = (value: string): string | null | false => {
+    const text = value.trim();
+    if (!text) return null;
+    try {
+      return new URL(text).protocol === 'https:' ? text : false;
+    } catch {
+      return false;
+    }
+  };
+
+  const openPanelFor = (item: TodayItem) => {
+    setSelectedId(item.id);
+    setNewText(item.text);
+    setNewLink(item.link ?? '');
+    setLinkError(false);
+    setPanelOpen(true);
+  };
+
+  const resetPanel = () => {
+    setSelectedId(null);
+    setNewText('');
+    setNewLink('');
+    setLinkError(false);
+  };
+
+  /** Save the panel: edit the selected task, or add a new one. */
+  const submitPanel = useCallback(async () => {
+    const text = newText.trim();
+    const link = checkLink(newLink);
+    if (link === false) {
+      setLinkError(true);
+      return;
+    }
+    setLinkError(false);
+
+    if (selectedId) {
+      if (text && text !== selected?.text) await window.todayApi.editTask(selectedId, text);
+      setFile(await window.todayApi.setLink(selectedId, link));
+      return;
+    }
+
+    if (!text) return;
+    const before = new Set(items.map((i) => i.id));
+    const added = await window.todayApi.addTask(text);
+    const fresh = added.items.find((i) => !before.has(i.id));
+    setFile(fresh && link ? await window.todayApi.setLink(fresh.id, link) : added);
+    setNewText('');
+    setNewLink('');
+    addRef.current?.focus();
+  }, [items, newLink, newText, selected, selectedId]);
 
   const rowProps = (item: TodayItem, checkable: boolean) => ({
     item,
     today,
     checkable,
+    selected: item.id === selectedId,
     // Up next rows are not in today's file yet, so there is nothing to rename
     // or delete there.
     editable: panelOpen && checkable,
     onToggle: async (done: boolean) => setFile(await window.todayApi.toggle(item.id, done)),
     onEdit: async (text: string) => setFile(await window.todayApi.editTask(item.id, text)),
-    onDelete: async () => setFile(await window.todayApi.deleteTask(item.id))
+    onDelete: async () => setFile(await window.todayApi.deleteTask(item.id)),
+    onSelect: () => openPanelFor(item)
   });
 
   return (
@@ -277,21 +349,49 @@ export default function App() {
       <div className="bottom">
         {panelOpen && (
           <div className="panel">
+            <div className="panel-title">
+              {selected ? `Editing ${selected.sourceId ?? 'task'}` : 'New task'}
+            </div>
             <input
               ref={addRef}
               className="panel-input"
-              placeholder="New task, Enter to add"
+              placeholder="Task"
               value={newText}
               onChange={(e) => setNewText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void submitNew();
-                if (e.key === 'Escape') {
-                  setNewText('');
-                  setPanelOpen(false);
-                }
+                if (e.key === 'Enter') void submitPanel();
+                if (e.key === 'Escape') resetPanel();
               }}
             />
-            <div className="panel-hint">Double-click a task to rename it, ✕ deletes it.</div>
+            <input
+              className="panel-input"
+              placeholder="Link (https://...)"
+              value={newLink}
+              spellCheck={false}
+              onChange={(e) => {
+                setNewLink(e.target.value);
+                setLinkError(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void submitPanel();
+                if (e.key === 'Escape') resetPanel();
+              }}
+            />
+            {linkError && <div className="panel-error">https:// links only</div>}
+            <div className="panel-actions">
+              {selected && (
+                <button type="button" className="panel-ghost" onClick={resetPanel}>
+                  New task
+                </button>
+              )}
+              <button type="button" className="panel-save" onClick={() => void submitPanel()}>
+                {selected ? 'Save' : 'Add'}
+              </button>
+            </div>
+            <div className="panel-hint">
+              ✎ on a task opens it here; its link saves separately, so rewriting the GPS file
+              cannot lose it.
+            </div>
           </div>
         )}
 
@@ -301,7 +401,7 @@ export default function App() {
             className="pill"
             onClick={() => {
               setPanelOpen((open) => !open);
-              setNewText('');
+              resetPanel();
             }}
           >
             {panelOpen ? 'Close' : 'Add/Edit Task'}

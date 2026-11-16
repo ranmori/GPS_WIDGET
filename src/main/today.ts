@@ -1,6 +1,13 @@
-import type { GpsTask, RecurringFile, TodayFile, TodayItem, Weekday } from '../shared/types';
-import { readRecurring, readToday, writeToday } from './store';
-import { readGpsMonth, readGpsTasks } from './gps';
+import type {
+  GpsTask,
+  InterviewRotation,
+  RecurringFile,
+  TodayFile,
+  TodayItem,
+  Weekday
+} from '../shared/types';
+import { readOverrides, readRecurring, readToday, writeToday } from './store';
+import { readGpsMonth, readGpsTasks, safeLink } from './gps';
 import { addDays, toDateKey, toMonthKey, weekdayOf } from './dates';
 
 /** The months a day's view can reach into: last month, this month, next month. */
@@ -13,23 +20,50 @@ function relevantMonths(date: string): string[] {
   ];
 }
 
-function recurringItems(recurring: RecurringFile | null, day: Weekday, date: string): TodayItem[] {
+const INTERVIEW_BLOCK = 'interview-prep';
+
+/**
+ * The interview prep block carries the day's question from the rotation, with
+ * its type as the label. A day with no entry falls back to the weekday type.
+ */
+function interviewText(
+  rotation: InterviewRotation,
+  day: Weekday,
+  date: string
+): { text: string; label?: string } {
+  const entry = rotation.byDate[date];
+  if (entry) return { text: `Interview prep: ${entry.question}`, label: entry.type };
+  const type = rotation.weekdayTypes[day];
+  return type ? { text: `Interview prep: ${type}`, label: type } : { text: 'Interview prep' };
+}
+
+function recurringItems(
+  recurring: RecurringFile | null,
+  rotation: InterviewRotation,
+  day: Weekday,
+  date: string
+): TodayItem[] {
   if (!recurring) return [];
   return recurring.blocks
     .filter((block) => block.days.includes(day))
     .map((block) => {
       const topic = block.topicByWeekday?.[day];
-      const text = topic ? block.text.replace('{topic}', topic) : block.text.replace(' {topic}', '');
+      const base = topic
+        ? block.text.replace('{topic}', topic)
+        : block.text.replace(' {topic}', '');
+      const interview = block.id === INTERVIEW_BLOCK ? interviewText(rotation, day, date) : null;
       return {
         id: `recurring:${block.id}`,
-        text,
+        text: interview?.text ?? base,
+        label: interview?.label,
         done: false,
         source: 'recurring' as const,
         sourceId: block.id,
         due: date,
         overdue: false,
         time: block.time,
-        minutes: block.minutes
+        minutes: block.minutes,
+        link: safeLink(block.link)
       };
     });
 }
@@ -44,7 +78,8 @@ function gpsItem(task: GpsTask, date: string): TodayItem {
     due: task.due,
     priority: task.priority,
     track: task.track,
-    overdue: task.due < date && !task.done
+    overdue: task.due < date && !task.done,
+    link: task.link
   };
 }
 
@@ -91,8 +126,14 @@ export function generateToday(date = toDateKey(), now = new Date()): TodayFile {
   const existing = readToday(date);
   const previous = new Map((existing?.items ?? []).map((item) => [item.id, item]));
   const months = relevantMonths(date);
+  const parsed = months.map((month) => readGpsMonth(month));
   const tasks = readGpsTasks(months);
   const horizon = addDays(date, UP_NEXT_DAYS);
+  const overrides = readOverrides().links;
+  const rotation = {
+    byDate: Object.assign({}, ...parsed.map((file) => file?.rotation.byDate ?? {})),
+    weekdayTypes: Object.assign({}, ...parsed.map((file) => file?.rotation.weekdayTypes ?? {}))
+  };
 
   const dueToday = tasks.filter((task) => task.due === date);
   const overdue = tasks.filter((task) => task.due < date && !task.done);
@@ -103,14 +144,14 @@ export function generateToday(date = toDateKey(), now = new Date()): TodayFile {
 
   const gps = [...overdue, ...finishedToday, ...dueToday].map((task) => gpsItem(task, date));
 
-  const generated = [...recurringItems(readRecurring(), weekdayOf(now), date), ...gps].map(
+  const generated = [...recurringItems(readRecurring(), rotation, weekdayOf(now), date), ...gps].map(
     (item) => {
       const prior = previous.get(item.id);
       if (!prior) return item;
-      // The GPS file owns done-ness for GPS tasks; the day file owns the rest.
-      return item.source === 'gps'
-        ? { ...item, text: prior.text }
-        : { ...item, done: prior.done, text: prior.text };
+      // Text always comes from the source files, so an edited GPS line or a
+      // new interview question replaces yesterday's wording. The GPS file owns
+      // done-ness for its own tasks; the day file owns it for recurring ones.
+      return item.source === 'gps' ? item : { ...item, done: prior.done };
     }
   );
 
@@ -121,14 +162,21 @@ export function generateToday(date = toDateKey(), now = new Date()): TodayFile {
     .map((task) => ({ ...gpsItem(task, date), overdue: false }))
     .sort(byDueThenPriority);
 
-  const warnings = months
-    .flatMap((month) => readGpsMonth(month)?.unparsed.map((u) => `${month}.md:${u.line} ${u.text}`) ?? []);
+  const warnings = parsed.flatMap(
+    (file) => file?.unparsed.map((u) => `${file.month}.md:${u.line} ${u.text}`) ?? []
+  );
+
+  const withLinks = (list: TodayItem[]) =>
+    list.map((item) => {
+      const pasted = safeLink(overrides[item.id]);
+      return pasted ? { ...item, link: pasted } : item;
+    });
 
   const file: TodayFile = {
     date,
     generatedAt: now.toISOString(),
-    items: [...sortItems(generated), ...manual],
-    upNext,
+    items: withLinks([...sortItems(generated), ...manual]),
+    upNext: withLinks(upNext),
     ...(warnings.length ? { warnings } : {})
   };
   writeToday(file);

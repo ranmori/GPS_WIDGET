@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import type { RecurringFile, TodayFile, WeekFile } from '../shared/types';
-import { recurringPath, todayPath, weekPath, ensureDirs } from './paths';
+import type { OverridesFile, RecurringFile, TodayFile, WeekFile } from '../shared/types';
+import { recurringPath, todayPath, weekPath, overridesPath, ensureDirs } from './paths';
 
 function readJson<T>(file: string): T | null {
   try {
@@ -48,4 +48,22 @@ export function markSelfWrite(file: string): void {
 export function wasSelfWrite(file: string, withinMs = 1500): boolean {
   const at = selfWrites.get(path.resolve(file));
   return at !== undefined && Date.now() - at < withinMs;
+}
+
+/**
+ * Links pasted into the widget. They live in their own file, keyed by item id,
+ * so rewriting or regenerating the GPS file can never erase them.
+ */
+export function readOverrides(): OverridesFile {
+  const file = readJson<Partial<OverridesFile>>(overridesPath());
+  return { version: 1, links: file?.links ?? {} };
+}
+
+export function setOverrideLink(id: string, link: string | null): OverridesFile {
+  const overrides = readOverrides();
+  if (link) overrides.links[id] = link;
+  else delete overrides.links[id];
+  ensureDirs();
+  writeJson(overridesPath(), overrides);
+  return overrides;
 }

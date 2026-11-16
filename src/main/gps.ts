@@ -1,19 +1,82 @@
 import fs from 'fs';
 import path from 'path';
-import type { GpsTask } from '../shared/types';
+import type { GpsTask, InterviewRotation, Weekday } from '../shared/types';
 import { gpsPath } from './paths';
 import { markSelfWrite } from './store';
 
-/** `- [ ] T-001 | task text | due: 2026-11-17 | P2 | ai` */
+/** `- [ ] T-001 | task | due: 2026-11-17 | P2 | ai | link: https://...` */
 const TASK_LINE =
-  /^(\s*)-\s*\[( |x|X)\]\s*([A-Za-z][\w-]*)\s*\|\s*(.+?)\s*\|\s*due:\s*(\d{4}-\d{2}-\d{2})\s*(?:\|\s*(P[1-5])\s*)?(?:\|\s*([^|]+?)\s*)?$/;
+  /^(\s*)-\s*\[( |x|X)\]\s*([A-Za-z][\w-]*)\s*\|\s*(.+?)\s*\|\s*due:\s*(\d{4}-\d{2}-\d{2})\s*(?:\|\s*(P[1-5])\s*)?(?:\|(?!\s*link:)\s*([^|]+?)\s*)?(?:\|\s*link:\s*(\S+)\s*)?$/;
+
+/** `- 2026-11-17 | SYSTEM DESIGN | Design a rate limiter` */
+const ROTATION_LINE = /^\s*-\s*(\d{4}-\d{2}-\d{2})\s*\|\s*([^|]+?)\s*\|\s*(.+?)\s*$/;
+
+const WEEKDAY_WORDS: Record<string, Weekday> = {
+  mon: 'mon',
+  tue: 'tue',
+  wed: 'wed',
+  thu: 'thu',
+  fri: 'fri',
+  sat: 'sat',
+  sun: 'sun'
+};
+
+/**
+ * Only https links are ever handed on. Anything else — http, file, a
+ * javascript: URL, a bare word — is dropped.
+ */
+export function safeLink(value: string | undefined | null): string | undefined {
+  if (!value) return undefined;
+  const text = value.trim();
+  if (!text) return undefined;
+  try {
+    return new URL(text).protocol === 'https:' ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface ParsedGps {
   month: string;
   file: string;
   tasks: GpsTask[];
+  /** The INTERVIEW PREP ROTATION section, if the file has one. */
+  rotation: InterviewRotation;
   /** Lines that look like tasks but could not be parsed — surfaced, never dropped. */
   unparsed: { line: number; text: string }[];
+}
+
+/**
+ * Parse the INTERVIEW PREP ROTATION section: a "Weekday types:" line and one
+ * dated question per line. Everything outside that section is ignored.
+ */
+export function parseRotation(text: string): InterviewRotation {
+  const byDate: Record<string, { type: string; question: string }> = {};
+  const weekdayTypes: Partial<Record<Weekday, string>> = {};
+  let inSection = false;
+
+  for (const raw of text.split(/\r?\n/)) {
+    if (/^#{1,6}\s/.test(raw)) {
+      inSection = /interview prep rotation/i.test(raw);
+      continue;
+    }
+    if (!inSection) continue;
+
+    const types = /^\s*weekday types:\s*(.+?)\.?\s*$/i.exec(raw);
+    if (types) {
+      for (const part of types[1].split(',')) {
+        const entry = /^\s*([A-Za-z]{3})[a-z]*\s+(.+?)\s*$/.exec(part);
+        const day = entry && WEEKDAY_WORDS[entry[1].toLowerCase()];
+        if (day) weekdayTypes[day] = entry[2];
+      }
+      continue;
+    }
+
+    const line = ROTATION_LINE.exec(raw);
+    if (line) byDate[line[1]] = { type: line[2], question: line[3] };
+  }
+
+  return { byDate, weekdayTypes };
 }
 
 export function parseGpsText(text: string, month: string, file: string): ParsedGps {
@@ -28,7 +91,7 @@ export function parseGpsText(text: string, month: string, file: string): ParsedG
       if (/^\s*-\s*\[( |x|X)\]/.test(raw)) unparsed.push({ line: index + 1, text: raw.trim() });
       return;
     }
-    const [, , box, id, taskText, due, priority, track] = match;
+    const [, , box, id, taskText, due, priority, track, link] = match;
     if (seen.has(id)) {
       unparsed.push({ line: index + 1, text: `duplicate id ${id}: ${raw.trim()}` });
       return;
@@ -40,13 +103,14 @@ export function parseGpsText(text: string, month: string, file: string): ParsedG
       due,
       priority: priority || undefined,
       track: track?.trim() || undefined,
+      link: safeLink(link),
       done: box.toLowerCase() === 'x',
       month,
       line: index + 1
     });
   });
 
-  return { month, file, tasks, unparsed };
+  return { month, file, tasks, rotation: parseRotation(text), unparsed };
 }
 
 export function readGpsMonth(month: string): ParsedGps | null {

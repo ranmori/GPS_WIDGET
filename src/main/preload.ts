@@ -11,6 +11,9 @@ const api = {
     ipcRenderer.invoke('today:edit', id, text),
   deleteTask: (id: string): Promise<TodayFile> => ipcRenderer.invoke('today:delete', id),
   hideWindow: (): void => ipcRenderer.send('window:hide'),
+  openLink: (url: string): Promise<boolean> => ipcRenderer.invoke('link:open', url),
+  setLink: (id: string, url: string | null): Promise<TodayFile> =>
+    ipcRenderer.invoke('today:setLink', id, url),
   setContentHeight: (height: number): void => ipcRenderer.send('window:contentHeight', height),
   maxHeight: (): Promise<number> => ipcRenderer.invoke('window:maxHeight'),
   dataDir: (): Promise<string> => ipcRenderer.invoke('app:dataDir'),

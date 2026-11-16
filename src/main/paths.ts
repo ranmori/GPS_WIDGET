@@ -17,6 +17,7 @@ export const gpsDir = () => path.join(dataDir(), 'gps');
 export const weeksDir = () => path.join(dataDir(), 'weeks');
 export const todayDir = () => path.join(dataDir(), 'today');
 export const recurringPath = () => path.join(dataDir(), 'recurring.json');
+export const overridesPath = () => path.join(dataDir(), 'overrides.json');
 
 export const gpsPath = (month: string) => path.join(gpsDir(), `${month}.md`);
 export const weekPath = (week: string) => path.join(weeksDir(), `${week}.json`);

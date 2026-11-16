@@ -3,8 +3,8 @@ import path from 'path';
 import type { FSWatcher } from 'chokidar';
 import type { TodayFile, TodayItem, WindowState } from '../shared/types';
 import { dataDir, ensureDirs, seedFrom } from './paths';
-import { readToday, writeToday } from './store';
-import { readGpsTasks, setGpsTaskDone } from './gps';
+import { setOverrideLink, writeToday } from './store';
+import { readGpsTasks, safeLink, setGpsTaskDone } from './gps';
 import { generateToday, loadToday } from './today';
 import { toDateKey, toMonthKey } from './dates';
 import { watchData } from './watcher';
@@ -224,6 +224,29 @@ function registerIpc(): void {
     mutate((items) => items.filter((i) => i.id !== id))
   );
 
+  // Only https ever reaches the browser, whatever the file or the panel said.
+  ipcMain.handle('link:open', (_e, url: string) => {
+    const safe = safeLink(url);
+    if (safe) void shell.openExternal(safe);
+    return Boolean(safe);
+  });
+
+  /**
+   * Links pasted in the widget are kept in overrides.json, keyed by item id,
+   * so regenerating or rewriting the GPS file never erases them.
+   */
+  ipcMain.handle('today:setLink', (_e, id: string, url: string | null) => {
+    const safe = url ? safeLink(url) : null;
+    if (url && !safe) return loadToday(currentDate);
+    setOverrideLink(id, safe ?? null);
+    const file = loadToday(currentDate);
+    const apply = (items: TodayItem[]) =>
+      items.map((item) => (item.id === id ? { ...item, link: safe ?? undefined } : item));
+    const next: TodayFile = { ...file, items: apply(file.items), upNext: apply(file.upNext) };
+    writeToday(next);
+    return next;
+  });
+
   ipcMain.on('window:hide', () => hideWindow());
 
   // The renderer measures its content when the list changes; nothing polls.
@@ -265,7 +288,10 @@ if (!app.requestSingleInstanceLock()) {
     ensureDirs();
     seedFrom(path.join(app.getAppPath(), 'data'));
     state = loadState();
-    if (!readToday(currentDate)) generateToday(currentDate);
+    // Always rebuild at startup: the GPS file may have changed while the
+    // widget was not running, and generation keeps checkbox state and
+    // hand-added tasks.
+    generateToday(currentDate);
     registerIpc();
     win = createWindow();
     if (!startHidden) win.once('ready-to-show', () => win?.show());

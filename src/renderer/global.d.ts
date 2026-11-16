@@ -10,6 +10,8 @@ declare global {
       editTask(id: string, text: string): Promise<TodayFile>;
       deleteTask(id: string): Promise<TodayFile>;
       hideWindow(): void;
+      openLink(url: string): Promise<boolean>;
+      setLink(id: string, url: string | null): Promise<TodayFile>;
       setContentHeight(height: number): void;
       maxHeight(): Promise<number>;
       dataDir(): Promise<string>;

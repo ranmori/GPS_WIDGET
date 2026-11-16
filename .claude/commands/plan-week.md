@@ -50,8 +50,11 @@ itself. Never copy them into a weekly file.
    both months if the week straddles a month boundary). Parse every task line:
 
    ```
-   - [ ] ID | task | due: YYYY-MM-DD | P1-P5 | track
+   - [ ] ID | task | due: YYYY-MM-DD | P1-P5 | track | link: URL (optional)
    ```
+
+   The trailing `link:` is optional and https only. **Keep it**: when you
+   rewrite a line, carry its link across unchanged.
 
    A checked box (`- [x]`) means done. Collect the task lines whose `due` falls
    inside the target week, plus anything under a heading for that week.

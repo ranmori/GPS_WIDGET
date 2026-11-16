@@ -216,6 +216,37 @@ h1 {
 .row-actions { display: flex; gap: 8px; flex: none; color: var(--muted); font-size: 13px; }
 .row-actions button:hover { color: #fff; }
 
+/* Opens the task's link in the default browser. */
+.link-btn {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 0 2px;
+}
+
+.link-btn:hover { color: #f0883a; }
+
+.row.selected { background: rgba(240, 136, 58, 0.1); border-radius: 6px; }
+
+.panel-title { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.panel-input + .panel-input { margin-top: 6px; }
+.panel-error { color: var(--late); font-size: 12px; margin-top: 6px; }
+
+.panel-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+.panel-save {
+  background: #3a3a3c;
+  color: #fff;
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+.panel-save:hover { background: #4a4a4c; }
+.panel-ghost { color: var(--muted); font-size: 13px; padding: 5px 4px; }
+.panel-ghost:hover { color: #fff; }
+
 .panel-input {
   width: 100%;
   background: #2c2c2e;

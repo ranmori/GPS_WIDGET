@@ -50,8 +50,23 @@ Everything lives in `%USERPROFILE%\gps-widget\data`, copied from this repo's
 The widget reads the GPS markdown directly, parsing lines of this shape:
 
 ```
-- [ ] T-001 | Choose the RAG project domain | due: 2026-11-17 | P2 | ai
+- [ ] T-001 | Choose the RAG project domain | due: 2026-11-17 | P2 | ai | link: https://...
 ```
+
+Priority, track and link are each optional. A task with a link shows a small ↗
+on its right that opens it in your default browser; **only https links are
+accepted**, and anything else in the file is ignored. Recurring blocks can
+carry a link too, set in `recurring.json`.
+
+Links you paste in the widget go to `data\overrides.json`, keyed by item id
+(`gps:T-002`, `recurring:leetcode`), never into the GPS file — so rewriting or
+regenerating the plan cannot lose them. A pasted link wins over the file's.
+
+The daily interview prep block shows today's question from the GPS file's
+**INTERVIEW PREP ROTATION** section (`- YYYY-MM-DD | TYPE | question`), with
+the type as a small grey label beside the duration. A date with no entry of
+its own falls back to that weekday's type from the section's "Weekday types:"
+line.
 
 **Today** = the recurring blocks for that weekday + every GPS task due today +
 every earlier GPS task still open. Overdue ones sort to the top in red with a

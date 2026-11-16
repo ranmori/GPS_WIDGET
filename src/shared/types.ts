@@ -20,6 +20,10 @@ export interface TodayItem {
   minutes?: number;
   /** Due date is before today and still open. */
   overdue?: boolean;
+  /** An https link to open from the row, if the task has one. */
+  link?: string;
+  /** A small grey label beside the task, e.g. the interview prep type. */
+  label?: string;
 }
 
 export interface TodayFile {
@@ -43,6 +47,8 @@ export interface GpsTask {
   /** P1..P5 */
   priority?: string;
   track?: string;
+  /** https only; anything else is dropped at parse time. */
+  link?: string;
   done: boolean;
   /** YYYY-MM of the file it came from. */
   month: string;
@@ -93,8 +99,25 @@ export interface RecurringBlock {
   days: Weekday[];
   time?: string;
   minutes?: number;
+  /** https link for every day this block appears. */
+  link?: string;
   /** Fills {topic} in `text` for the given weekday. */
   topicByWeekday?: Partial<Record<Weekday, string>>;
+}
+
+/** The INTERVIEW PREP ROTATION section of a GPS file. */
+export interface InterviewRotation {
+  /** YYYY-MM-DD -> the question set for that day. */
+  byDate: Record<string, { type: string; question: string }>;
+  /** The fallback type for a day with no question of its own. */
+  weekdayTypes: Partial<Record<Weekday, string>>;
+}
+
+/** Hand-pasted links, kept out of the GPS file so a rewrite cannot lose them. */
+export interface OverridesFile {
+  version: number;
+  /** Today-item id ("gps:T-002", "recurring:leetcode") -> https link. */
+  links: Record<string, string>;
 }
 
 export interface RecurringFile {
