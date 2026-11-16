@@ -52,7 +52,8 @@ function createWindow(): BrowserWindow {
     // Not on top by default: it waits behind whatever you are working in and
     // comes forward when you ask for it.
     alwaysOnTop: Boolean(state.alwaysOnTop),
-    skipTaskbar: true,
+    // Shows in the taskbar and Alt+Tab like an ordinary app.
+    skipTaskbar: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
