@@ -89,6 +89,18 @@ In Claude Code, from this folder:
 /plan-week 2026-W48   # a specific week
 ```
 
-It reads the monthly GPS file and last week's results, writes the new weekly
+Both commands live in `.claude\commands\`.
+
+`/plan-week` reads the monthly GPS file and last week's results, writes the new weekly
 file with a deadline on every task, carries slipped items forward with a note,
 and flags anything it could not place instead of dropping it.
+
+```
+/review-week            # the seven days just gone
+/review-week 2026-W47   # a specific week
+```
+
+`/review-week` reads the last seven day files and the GPS file and writes
+`data\reports\YYYY-Www.md`: what was done, what was not (with overdue marked),
+counts per track and per weekday, and anything that moved or was dropped. It
+reports what the files show and nothing else: no scoring, no advice.
