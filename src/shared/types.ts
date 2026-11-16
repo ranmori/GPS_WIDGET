@@ -57,6 +57,8 @@ export interface WindowState {
   height: number;
   /** True once the user has dragged the window themselves. */
   moved: boolean;
+  /** Off by default: the widget should not sit over whatever you are using. */
+  alwaysOnTop?: boolean;
 }
 
 export interface WeekTask {

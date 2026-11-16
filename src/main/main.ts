@@ -49,7 +49,9 @@ function createWindow(): BrowserWindow {
     minHeight: 120,
     maximizable: false,
     fullscreenable: false,
-    alwaysOnTop: true,
+    // Not on top by default: it waits behind whatever you are working in and
+    // comes forward when you ask for it.
+    alwaysOnTop: Boolean(state.alwaysOnTop),
     skipTaskbar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -62,7 +64,6 @@ function createWindow(): BrowserWindow {
     }
   });
 
-  window.setAlwaysOnTop(true, 'floating');
   window.on('closed', () => {
     win = null;
   });
@@ -90,7 +91,8 @@ function rememberBounds(moved: boolean): void {
     y: bounds.y,
     width: bounds.width,
     height: bounds.height,
-    moved: state.moved || moved
+    moved: state.moved || moved,
+    alwaysOnTop: state.alwaysOnTop
   };
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -127,6 +129,12 @@ function createTray(): void {
     Menu.buildFromTemplate([
       { label: 'Show Today (Ctrl+Alt+T)', click: () => showWindow() },
       { label: 'Hide', click: () => hideWindow() },
+      {
+        label: 'Keep on top of other windows',
+        type: 'checkbox',
+        checked: Boolean(state.alwaysOnTop),
+        click: (item) => setAlwaysOnTop(item.checked)
+      },
       { type: 'separator' },
       { label: 'Rebuild from GPS file', click: () => push(generateToday(toDateKey())) },
       { label: 'Open data folder', click: () => void shell.openPath(dataDir()) },
@@ -135,6 +143,13 @@ function createTray(): void {
     ])
   );
   tray.on('click', () => toggleWindow());
+}
+
+/** Remembered across restarts, so the choice sticks. */
+function setAlwaysOnTop(on: boolean): void {
+  state = { ...state, alwaysOnTop: on };
+  saveState(state);
+  win?.setAlwaysOnTop(on, on ? 'floating' : 'normal');
 }
 
 function mutate(fn: (items: TodayItem[]) => TodayItem[]): TodayFile {
