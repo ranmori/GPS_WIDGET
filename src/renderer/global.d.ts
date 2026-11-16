@@ -11,6 +11,7 @@ declare global {
       deleteTask(id: string): Promise<TodayFile>;
       hideWindow(): void;
       setContentHeight(height: number): void;
+      maxHeight(): Promise<number>;
       dataDir(): Promise<string>;
       onToday(handler: (file: TodayFile) => void): () => void;
     };

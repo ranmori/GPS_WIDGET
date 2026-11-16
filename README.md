@@ -12,12 +12,17 @@ npm start        # build + run
 npm run dev      # vite dev server + electron, hot reload for the UI
 ```
 
-The window is frameless, opaque and always on top. It opens at the top right of
-your primary display with a 16px margin, and remembers wherever you drag it
-afterwards. Its height follows the content, up to 60% of the screen, and the
-list scrolls inside past that.
+The window is a frameless 360px card — 6px black border, 28px corners, a warm
+gradient strip across the top — always on top, on a transparent window with no
+native shadow. Everything inside the card is opaque: no blur, no animation.
+Inter is bundled locally, so the UI makes no network request of any kind. It
+opens at the top right of your primary display with a 16px margin, and
+remembers wherever you drag it afterwards. Its height follows the content, up
+to 60% of the screen, and the list scrolls inside past that.
 
-- Drag it by the header, hit **Done** to hide it.
+- Drag it by the gradient strip, hit **Done** at its right to hide it.
+- One **Add/Edit Task** pill at the bottom right opens the panel: type to add,
+  double-click a task to rename it, ✕ deletes it. Up next rows stay read-only.
 - **Ctrl+Alt+T** or a tray click shows and hides it.
 - The tray menu has *Rebuild from GPS file*, *Open data folder* and *Quit*.
 - It launches at login with `--hidden`, so it starts in the tray and waits for

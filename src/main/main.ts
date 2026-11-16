@@ -8,18 +8,20 @@ import { readGpsTasks, setGpsTaskDone } from './gps';
 import { generateToday, loadToday } from './today';
 import { toDateKey, toMonthKey } from './dates';
 import { watchData } from './watcher';
-import { clampHeight, defaultBounds, isOnScreen, loadState, saveState } from './windowState';
+import { clampHeight, defaultBounds, isOnScreen, loadState, maxHeightFor, saveState } from './windowState';
 
 const isDev = process.env.GPS_WIDGET_DEV === '1';
 /** Login launches pass --hidden: start in the tray, show nothing. */
 const startHidden = process.argv.includes('--hidden');
 const TOGGLE_SHORTCUT = 'Control+Alt+T';
+/** The card is a fixed-width design; only its height follows the content. */
+const CARD_WIDTH = 360;
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let watcher: FSWatcher | null = null;
 let currentDate = toDateKey();
-let state: WindowState = { width: 380, height: 420, moved: false };
+let state: WindowState = { width: CARD_WIDTH, height: 420, moved: false };
 let saveTimer: NodeJS.Timeout | null = null;
 
 function createWindow(): BrowserWindow {
@@ -29,20 +31,22 @@ function createWindow(): BrowserWindow {
     state.y !== undefined &&
     isOnScreen(state.x, state.y, state.width);
   const bounds = canRestore
-    ? { x: state.x, y: state.y, width: state.width, height: state.height }
-    : defaultBounds(state.width, state.height);
+    ? { x: state.x, y: state.y, width: CARD_WIDTH, height: state.height }
+    : defaultBounds(CARD_WIDTH, state.height);
 
   const window = new BrowserWindow({
     ...bounds,
+    width: CARD_WIDTH,
     show: false,
     frame: false,
-    transparent: false,
-    backgroundColor: '#141620',
-    roundedCorners: true,
-    hasShadow: true,
-    resizable: true,
-    minWidth: 300,
-    minHeight: 180,
+    // The card draws its own rounded black border, so the window itself is
+    // transparent and casts no native shadow.
+    transparent: true,
+    backgroundColor: '#00000000',
+    roundedCorners: false,
+    hasShadow: false,
+    resizable: false,
+    minHeight: 120,
     maximizable: false,
     fullscreenable: false,
     alwaysOnTop: true,
@@ -164,6 +168,12 @@ function registerIpc(): void {
   ipcMain.handle('today:get', () => loadToday(currentDate));
   ipcMain.handle('today:regenerate', () => generateToday(currentDate));
   ipcMain.handle('app:dataDir', () => dataDir());
+
+  // The card caps itself at this height and scrolls inside past it.
+  ipcMain.handle('window:maxHeight', () => {
+    const bounds = win?.getBounds() ?? defaultBounds(CARD_WIDTH, 400);
+    return maxHeightFor(bounds);
+  });
 
   ipcMain.handle('today:toggle', (_e, id: string, done: boolean) => {
     syncGpsTask(

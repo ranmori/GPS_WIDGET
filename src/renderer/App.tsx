@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { TodayFile, TodayItem } from '../shared/types';
 
-const DAY_FMT: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long' };
-const CHIP_FMT: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+const DAY_FMT: Intl.DateTimeFormatOptions = {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric'
+};
+const DUE_FMT: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
 
 function dateFromKey(key: string): Date {
   const [y, m, d] = key.split('-').map(Number);
@@ -16,12 +21,12 @@ function dueLabel(due: string | undefined, today: string): string | null {
   if (days === 1) return 'tomorrow';
   if (days === -1) return 'yesterday';
   if (days < 0) return `${Math.abs(days)}d late`;
-  return dateFromKey(due).toLocaleDateString(undefined, CHIP_FMT);
+  return dateFromKey(due).toLocaleDateString(undefined, DUE_FMT);
 }
 
 /**
- * One timer for the whole widget, aligned to the next minute boundary and only
- * while the window is on screen. Hidden window, no timer.
+ * The widget's only timer: the clock, aligned to the next minute and running
+ * only while the window is on screen. Hidden window, no timer.
  */
 function useClock(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -57,57 +62,55 @@ function useClock(): Date {
   return now;
 }
 
-/** Tell the main process how tall the content is, so the window fits it. */
-function useFitWindow(deps: unknown): void {
-  const frame = useRef<number | undefined>(undefined);
+/**
+ * Keep the window exactly as tall as the card. The card caps itself at 60% of
+ * the screen in CSS, so this reports the capped height and the list scrolls
+ * inside. A ResizeObserver, not a poll.
+ */
+function useFitWindow<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const last = useRef(0);
 
+  useEffect(() => {
+    void window.todayApi.maxHeight().then((max) => {
+      document.documentElement.style.setProperty('--max-card-height', `${max}px`);
+    });
+  }, []);
+
+  // Re-measured after every render, and again whenever the card itself
+  // changes size (a font loading, a line wrapping). Event-driven, no polling.
   useLayoutEffect(() => {
+    const card = ref.current;
+    if (!card) return;
     const report = () => {
-      frame.current = undefined;
-      const height = document.documentElement.scrollHeight;
-      if (height > 0) window.todayApi.setContentHeight(height);
+      const height = card.offsetHeight;
+      if (height > 0 && height !== last.current) {
+        last.current = height;
+        window.todayApi.setContentHeight(height);
+      }
     };
-    // One measurement per render, on the next frame; no polling.
-    if (frame.current === undefined) frame.current = window.requestAnimationFrame(report);
-    return () => {
-      if (frame.current !== undefined) window.cancelAnimationFrame(frame.current);
-      frame.current = undefined;
-    };
-  }, [deps]);
-}
+    const observer = new ResizeObserver(report);
+    observer.observe(card);
+    report();
+    return () => observer.disconnect();
+  });
 
-function Chips({ item, today }: { item: TodayItem; today: string }) {
-  const due = item.source === 'recurring' ? null : dueLabel(item.due, today);
-  const bits: string[] = [];
-  if (item.time) bits.push(item.time);
-  else if (item.minutes) bits.push(`${item.minutes} min`);
-  if (item.track) bits.push(item.track);
-  if (!due && !item.priority && !bits.length) return null;
-
-  return (
-    <div className="meta">
-      {due && <span className={`chip due${item.overdue ? ' overdue' : ''}`}>{due}</span>}
-      {item.priority && <span className={`chip prio ${item.priority.toLowerCase()}`}>{item.priority}</span>}
-      {bits.map((bit) => (
-        <span key={bit} className="chip">
-          {bit}
-        </span>
-      ))}
-    </div>
-  );
+  return ref;
 }
 
 function Row({
   item,
   today,
-  editing,
+  editable,
+  checkable,
   onToggle,
   onEdit,
   onDelete
 }: {
   item: TodayItem;
   today: string;
-  editing: boolean;
+  editable: boolean;
+  checkable: boolean;
   onToggle: (done: boolean) => void;
   onEdit: (text: string) => void;
   onDelete: () => void;
@@ -125,51 +128,58 @@ function Row({
     setDraft(null);
   };
 
+  const due = item.source === 'recurring' ? null : dueLabel(item.due, today);
+  const timing = item.time ?? (item.minutes ? `${item.minutes} min` : null);
+
   return (
-    <li className={`row${item.done ? ' done' : ''}${item.overdue ? ' late' : ''}`}>
+    <li className={`row${item.done ? ' done' : ''}`}>
       <label className="check">
         <input
           type="checkbox"
           checked={item.done}
+          disabled={!checkable}
           onChange={(e) => onToggle(e.target.checked)}
           aria-label={item.text}
         />
         <span className="box" aria-hidden="true" />
       </label>
 
-      {draft === null ? (
-        <button
-          type="button"
-          className="text"
-          onDoubleClick={() => setDraft(item.text)}
-          title={item.sourceId ? `${item.sourceId} — double-click to edit` : 'Double-click to edit'}
-        >
-          <span className="label">{item.text}</span>
-          <Chips item={item} today={today} />
-        </button>
-      ) : (
-        <input
-          ref={inputRef}
-          className="text-input"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commit();
-            if (e.key === 'Escape') setDraft(null);
-          }}
-        />
-      )}
+      <div className="body">
+        {draft === null ? (
+          <div
+            className="text"
+            onDoubleClick={() => editable && setDraft(item.text)}
+            title={item.sourceId ?? undefined}
+          >
+            {item.text}
+          </div>
+        ) : (
+          <input
+            ref={inputRef}
+            className="text-input"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commit();
+              if (e.key === 'Escape') setDraft(null);
+            }}
+          />
+        )}
+        {timing && <div className="timing">{timing}</div>}
+      </div>
 
-      {editing && draft === null && (
+      {editable && draft === null ? (
         <span className="row-actions">
-          <button type="button" title="Edit" onClick={() => setDraft(item.text)}>
+          <button type="button" title="Rename" onClick={() => setDraft(item.text)}>
             ✎
           </button>
-          <button type="button" title="Delete" className="danger" onClick={onDelete}>
+          <button type="button" title="Delete" onClick={onDelete}>
             ✕
           </button>
         </span>
+      ) : (
+        due && <span className={`due${item.overdue ? ' overdue' : ''}`}>{due}</span>
       )}
     </li>
   );
@@ -177,9 +187,9 @@ function Row({
 
 export default function App() {
   const now = useClock();
+  const cardRef = useFitWindow<HTMLDivElement>();
   const [file, setFile] = useState<TodayFile | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [newText, setNewText] = useState('');
   const addRef = useRef<HTMLInputElement>(null);
 
@@ -189,17 +199,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (adding) addRef.current?.focus();
-  }, [adding]);
+    if (panelOpen) addRef.current?.focus();
+  }, [panelOpen]);
 
   const submitNew = useCallback(async () => {
     const text = newText.trim();
-    if (!text) {
-      setAdding(false);
-      return;
-    }
+    if (!text) return;
     setFile(await window.todayApi.addTask(text));
     setNewText('');
+    addRef.current?.focus();
   }, [newText]);
 
   const items = file?.items ?? [];
@@ -207,97 +215,99 @@ export default function App() {
   const today = file?.date ?? '';
   const remaining = useMemo(() => items.filter((i) => !i.done).length, [items]);
 
-  useFitWindow(`${items.length}:${upNext.length}:${adding}:${editing}:${remaining}`);
-
-  const rowProps = (item: TodayItem) => ({
+  const rowProps = (item: TodayItem, checkable: boolean) => ({
     item,
     today,
-    editing,
+    checkable,
+    // Up next rows are not in today's file yet, so there is nothing to rename
+    // or delete there.
+    editable: panelOpen && checkable,
     onToggle: async (done: boolean) => setFile(await window.todayApi.toggle(item.id, done)),
     onEdit: async (text: string) => setFile(await window.todayApi.editTask(item.id, text)),
     onDelete: async () => setFile(await window.todayApi.deleteTask(item.id))
   });
 
   return (
-    <div className="shell">
-      <header className="header">
-        <div className="when">
-          <div className="date">{now.toLocaleDateString(undefined, DAY_FMT)}</div>
-          <div className="time">
-            {now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
-          </div>
-        </div>
-        <button type="button" className="done-btn" onClick={() => window.todayApi.hideWindow()}>
+    <div className="card" ref={cardRef}>
+      <header className="strip">
+        <span className="strip-date">{now.toLocaleDateString(undefined, DAY_FMT)}</span>
+        <span className="strip-time">
+          {now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+        </span>
+        <button type="button" className="strip-done" onClick={() => window.todayApi.hideWindow()}>
           Done
         </button>
       </header>
 
-      <div className="title-row">
-        <h1>Things to do Today</h1>
-        <span className="count">
-          {remaining ? `${remaining} left` : items.length ? 'all clear' : 'nothing yet'}
-        </span>
-      </div>
+      <div className="content">
+        <div className="title-row">
+          <h1>Things to do Today</h1>
+          <span className="count">
+            {remaining ? `${remaining} left` : items.length ? 'all clear' : ''}
+          </span>
+        </div>
 
-      <div className="scroll">
         <ul className="list">
           {items.map((item) => (
-            <Row key={item.id} {...rowProps(item)} />
+            <Row key={item.id} {...rowProps(item, true)} />
           ))}
-          {!items.length && <li className="empty">No tasks for today yet.</li>}
+          {!items.length && <li className="empty">Nothing scheduled today.</li>}
         </ul>
 
         {upNext.length > 0 && (
           <>
-            <h2 className="section">Up next</h2>
-            <ul className="list up-next">
+            <div className="section">Up next</div>
+            <ul className="list dim">
               {upNext.map((item) => (
-                <Row key={item.id} {...rowProps(item)} />
+                <Row key={item.id} {...rowProps(item, false)} />
               ))}
             </ul>
           </>
         )}
 
         {file?.warnings?.length ? (
-          <p className="warning" title={file.warnings.join('\n')}>
+          <div className="warning" title={file.warnings.join('\n')}>
             {file.warnings.length} line{file.warnings.length > 1 ? 's' : ''} in the GPS file did not
             parse
-          </p>
+          </div>
         ) : null}
+
       </div>
 
-      <footer className="footer">
-        {adding ? (
-          <input
-            ref={addRef}
-            className="add-input"
-            placeholder="New task, Enter to save"
-            value={newText}
-            onChange={(e) => setNewText(e.target.value)}
-            onBlur={() => void submitNew().then(() => setAdding(false))}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void submitNew();
-              if (e.key === 'Escape') {
-                setNewText('');
-                setAdding(false);
-              }
-            }}
-          />
-        ) : (
-          <>
-            <button
-              type="button"
-              className={`ghost${editing ? ' active' : ''}`}
-              onClick={() => setEditing((v) => !v)}
-            >
-              {editing ? 'Done editing' : 'Edit'}
-            </button>
-            <button type="button" className="add-btn" onClick={() => setAdding(true)}>
-              + Add Task
-            </button>
-          </>
+      <div className="bottom">
+        {panelOpen && (
+          <div className="panel">
+            <input
+              ref={addRef}
+              className="panel-input"
+              placeholder="New task, Enter to add"
+              value={newText}
+              onChange={(e) => setNewText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void submitNew();
+                if (e.key === 'Escape') {
+                  setNewText('');
+                  setPanelOpen(false);
+                }
+              }}
+            />
+            <div className="panel-hint">Double-click a task to rename it, ✕ deletes it.</div>
+          </div>
         )}
-      </footer>
+
+        <div className="footer">
+          <button
+            type="button"
+            className="pill"
+            onClick={() => {
+              setPanelOpen((open) => !open);
+              setNewText('');
+            }}
+          >
+            {panelOpen ? 'Close' : 'Add/Edit Task'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

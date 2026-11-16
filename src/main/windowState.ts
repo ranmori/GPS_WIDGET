@@ -54,9 +54,12 @@ export function isOnScreen(x: number, y: number, width: number): boolean {
   });
 }
 
-/** Content height, clamped to 60% of the work area of the display it sits on. */
+/** 60% of the work area of the display the window sits on. */
+export function maxHeightFor(bounds: Electron.Rectangle): number {
+  return Math.round(screen.getDisplayMatching(bounds).workArea.height * 0.6);
+}
+
+/** Content height, clamped to that maximum. */
 export function clampHeight(requested: number, bounds: Electron.Rectangle): number {
-  const display = screen.getDisplayMatching(bounds);
-  const max = Math.round(display.workArea.height * 0.6);
-  return Math.max(180, Math.min(Math.ceil(requested), max));
+  return Math.max(120, Math.min(Math.ceil(requested), maxHeightFor(bounds)));
 }
