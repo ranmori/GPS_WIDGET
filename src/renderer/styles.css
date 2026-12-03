@@ -1,6 +1,14 @@
 :root {
+  /* The theme. Every one of these is overwritten at runtime from the "theme"
+     block of data/settings.json, so the values here are just the defaults. */
   --body: #1c1c1e;
   --text: #ffffff;
+  --border: #000000;
+  /* The header strip's gradient, left to right. */
+  --strip-from: #5a1408;
+  --accent-from: #c2410c;
+  --accent-to: #f0883a;
+  --strip-to: #3a1208;
   --muted: #8a8a8a;
   --dim: #9a9a9a;
   --done: #7a7a7a;
@@ -40,7 +48,7 @@ body {
   width: 100%;
   display: flex;
   flex-direction: column;
-  border: 6px solid #000;
+  border: 6px solid var(--border);
   border-radius: 28px;
   overflow: hidden;
   background: var(--body);
@@ -59,7 +67,13 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
   align-items: center;
   gap: 8px;
   padding: 0 14px;
-  background: linear-gradient(110deg, #5a1408 0%, #c2410c 35%, #f0883a 62%, #3a1208 100%);
+  background: linear-gradient(
+    110deg,
+    var(--strip-from) 0%,
+    var(--accent-from) 35%,
+    var(--accent-to) 62%,
+    var(--strip-to) 100%
+  );
 }
 
 .strip-date {
@@ -259,7 +273,7 @@ h1 {
   user-select: text;
 }
 
-.panel-input:focus { border-color: #f0883a; }
+.panel-input:focus { border-color: var(--accent-to); }
 .panel-hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
 
 /* ---- footer ---- */
@@ -281,3 +295,215 @@ h1 {
 }
 
 .pill:hover { background: #e8e8e8; }
+
+/* ---- Pip, the pet ---- */
+
+/* Three items in the title row now: the heading takes the slack so the pet
+   sits beside the count rather than floating in the middle. */
+.title-row h1 { flex: 1 1 auto; }
+
+.pet {
+  flex: none;
+  display: block;
+  line-height: 0;
+  /* Aligned with the baseline row, nudged down so it sits on the text. */
+  align-self: center;
+}
+
+/* At rest the sparkles are simply not painted. */
+.pet .spark { opacity: 0; }
+
+/* One hop, one iteration, 620ms, then the element is static again. No
+   infinite keyframes anywhere: those would keep the compositor awake and are
+   exactly what drains a battery. */
+.pet.cheer .pet-body {
+  /* Explicit, so the hop pivots on the pet's feet in SVG user units. */
+  transform-box: view-box;
+  transform-origin: 16px 28px;
+  animation: pet-hop 620ms cubic-bezier(0.3, 1.4, 0.5, 1) 1 both;
+}
+
+.pet.cheer .spark {
+  animation: pet-spark 620ms ease-out 1 both;
+}
+
+.pet.cheer .spark:nth-child(2) { animation-delay: 90ms; }
+
+@keyframes pet-hop {
+  0%   { transform: translateY(0) scale(1, 1); }
+  25%  { transform: translateY(0) scale(1.12, 0.88); }
+  55%  { transform: translateY(-5px) scale(0.94, 1.08); }
+  80%  { transform: translateY(0) scale(1.06, 0.94); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+
+@keyframes pet-spark {
+  0%   { opacity: 0; transform: scale(0.4); }
+  40%  { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.7); }
+}
+
+/* Windows "show animations off" turns the hop into a still pose. */
+@media (prefers-reduced-motion: reduce) {
+  .pet.cheer .pet-body,
+  .pet.cheer .spark { animation: none; }
+}
+
+/* Your own picture, when there is one in data\pet\. Sized by pet.size in
+   settings.json. */
+.pet img.pet-body {
+  display: block;
+  -webkit-user-drag: none;
+}
+
+/* Show all of the picture, whatever shape it is: a cut-out with a
+   transparent background keeps its own outline. */
+.pet img.pet-natural { object-fit: contain; }
+
+/* Crop to a round badge instead, which suits a square photo. */
+.pet img.pet-circle {
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+/* An image has no SVG view box, so the hop pivots on its own bottom edge. */
+.pet.cheer img.pet-body {
+  transform-box: border-box;
+  transform-origin: 50% 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet.cheer img.pet-body { animation: none; }
+}
+
+/* ---- settings panel ---- */
+
+/* The gear sits next to Done, both out of the drag region. */
+.strip-gear {
+  -webkit-app-region: no-drag;
+  margin-left: auto;
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.strip-gear:hover { opacity: 1; }
+/* Done keeps its place at the right; the gear now takes the slack. */
+.strip-gear + .strip-done { margin-left: 8px; }
+
+/* The panel lives outside the scrolling list, so it caps itself rather than
+   pushing the card past its height limit. */
+.panel.settings {
+  max-height: 46vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3c transparent;
+  padding-right: 2px;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.field > span:first-child {
+  flex: none;
+  width: 92px;
+  color: var(--muted);
+}
+
+.field .panel-input { flex: 1 1 auto; }
+.field input[type='range'] { flex: 1 1 auto; accent-color: var(--accent-to); }
+
+.choices {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip {
+  border: 1px solid #3a3a3c;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.chip.on {
+  border-color: var(--accent-to);
+  color: #fff;
+}
+
+.swatch {
+  width: 26px;
+  height: 18px;
+  border-radius: 6px;
+  border: 2px solid transparent;
+}
+
+.swatch.on { border-color: #fff; }
+
+.field input[type='color'] {
+  width: 34px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #3a3a3c;
+  border-radius: 6px;
+  background: #2c2c2e;
+  cursor: pointer;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.check input { accent-color: var(--accent-from); }
+
+.pet-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pet-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #2c2c2e;
+}
+
+.pet-preview img { object-fit: contain; }
+
+.panel-input.hotkey { font-variant-numeric: tabular-nums; cursor: pointer; }
+.panel-input.date { flex: 0 0 auto; width: auto; color-scheme: dark; }
+.panel-input.priority { flex: 0 0 auto; width: auto; padding: 7px 8px; cursor: pointer; }
+
+/* What the widget says back after saving a task. */
+.panel-said { color: #7ee787; font-size: 12px; margin-top: 6px; }
+
+/* A picture is being dragged over the card. */
+.card.dropping { border-color: var(--accent-to); }
+
+.card.dropping .content::after {
+  content: 'Drop a picture to set the pet';
+  display: block;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px dashed var(--accent-to);
+  border-radius: 10px;
+  color: var(--accent-to);
+  font-size: 12px;
+  text-align: center;
+}

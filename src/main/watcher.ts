@@ -1,7 +1,7 @@
 import chokidar, { type FSWatcher } from 'chokidar';
 import path from 'path';
 import type { TodayFile } from '../shared/types';
-import { dataDir, todayPath } from './paths';
+import { dataDir, settingsPath, todayPath } from './paths';
 import { readToday, wasSelfWrite } from './store';
 import { generateToday } from './today';
 
@@ -10,12 +10,19 @@ import { generateToday } from './today';
  *
  * An edit to today's own file is read back as-is (that file holds checkbox
  * state); an edit to a GPS file, recurring.json or a weekly file rebuilds
- * today's list. Writes this process made itself are ignored.
+ * today's list; settings.json and the pet folder only reload settings, which
+ * is far cheaper than rebuilding the day. Writes this process made itself are
+ * ignored.
  */
-export function watchData(getDate: () => string, onChange: (file: TodayFile) => void): FSWatcher {
+export function watchData(
+  getDate: () => string,
+  onChange: (file: TodayFile) => void,
+  onSettings: () => void = () => {}
+): FSWatcher {
   const root = dataDir();
   let timer: NodeJS.Timeout | null = null;
   let pendingRebuild = false;
+  let settingsTimer: NodeJS.Timeout | null = null;
 
   const flush = () => {
     timer = null;
@@ -31,10 +38,23 @@ export function watchData(getDate: () => string, onChange: (file: TodayFile) => 
     timer = setTimeout(flush, 180);
   };
 
+  const scheduleSettings = () => {
+    if (settingsTimer) clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(() => {
+      settingsTimer = null;
+      onSettings();
+    }, 180);
+  };
+
   const handle = (file: string) => {
     const full = path.resolve(file);
     if (wasSelfWrite(full)) return;
     if (full.endsWith('.tmp')) return;
+    const rel0 = path.relative(root, full);
+    if (full === path.resolve(settingsPath()) || rel0.startsWith('pet' + path.sep)) {
+      scheduleSettings();
+      return;
+    }
     if (full === path.resolve(todayPath(getDate()))) {
       schedule(false);
       return;

@@ -124,3 +124,56 @@ export interface RecurringFile {
   version: number;
   blocks: RecurringBlock[];
 }
+
+/** Colours the card paints with. Every field is optional in the file. */
+export interface ThemeSettings {
+  /** The gradient strip, left to right: dark edge, accent, highlight, dark edge. */
+  stripFrom: string;
+  accentFrom: string;
+  accentTo: string;
+  stripTo: string;
+  /** The card's body background. */
+  cardBg: string;
+  text: string;
+  /** The 6px border around the card. */
+  border: string;
+}
+
+export interface PetSettings {
+  enabled: boolean;
+  /** Used in the pet's tooltip and aria-label. */
+  name: string;
+  /** Rendered size in px. */
+  size: number;
+  /**
+   * How your own picture is fitted: 'natural' shows all of it, whatever its
+   * shape; 'circle' crops it to a round badge, which suits a square photo.
+   */
+  shape: 'natural' | 'circle';
+}
+
+/** data/settings.json: everything a user can change without a rebuild. */
+export interface Settings {
+  version: number;
+  title: string;
+  /** An Electron accelerator, e.g. "Control+Alt+T". */
+  toggleShortcut: string;
+  cardWidth: number;
+  /** Cap on the card's height, as a percentage of the display's work area. */
+  maxHeightPercent: number;
+  launchAtLogin: boolean;
+  alwaysOnTop: boolean;
+  theme: ThemeSettings;
+  pet: PetSettings;
+}
+
+/** A pet image per mood, as data URLs. Absent moods fall back to the SVG. */
+export type PetImages = Partial<Record<'idle' | 'pleased' | 'delighted', string>>;
+
+/** What the renderer gets: the settings, the pet images, and any file problems. */
+export interface SettingsPayload {
+  settings: Settings;
+  petImages: PetImages;
+  /** Fields that did not parse, shown in the card's warnings strip. */
+  warnings: string[];
+}

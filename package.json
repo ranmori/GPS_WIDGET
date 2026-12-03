@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Today widget: a frameless always-on-top checklist driven by plain files",
+  "author": "GPS Widget",
   "main": "dist/main/main.js",
   "scripts": {
     "build:main": "tsc -p tsconfig.main.json",
@@ -12,6 +13,7 @@
     "dev:main": "npm run build:main && cross-env GPS_WIDGET_DEV=1 electron .",
     "start": "npm run build && electron .",
     "pack": "npm run build && electron-builder --win --dir",
+    "dist": "npm run build && electron-builder --win",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit"
   },
   "dependencies": {
@@ -32,14 +34,25 @@
     "vite": "^5.4.11"
   },
   "build": {
-    "appId": "com.naomi.gpswidget",
+    "appId": "com.gpswidget.app",
     "productName": "GPS Widget",
+    "directories": {
+      "output": "release"
+    },
     "files": [
       "dist/**/*",
-      "assets/**/*"
+      "assets/**/*",
+      "seed/**/*"
     ],
     "win": {
       "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
     }
   }
 }

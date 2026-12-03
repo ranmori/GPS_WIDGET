@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "blocks": [
+    {
+      "id": "learning",
+      "text": "Learning slot: {topic}",
+      "time": "13:00-14:30",
+      "days": ["mon", "tue", "wed", "thu", "fri"],
+      "topicByWeekday": {
+        "mon": "pick your Monday topic",
+        "tue": "pick your Tuesday topic",
+        "wed": "pick your Wednesday topic",
+        "thu": "pick your Thursday topic",
+        "fri": "catch-up"
+      }
+    },
+    {
+      "id": "deep-work",
+      "text": "Deep work on the main project",
+      "minutes": 60,
+      "days": ["mon", "tue", "wed", "thu", "fri"]
+    },
+    {
+      "id": "weekly-review",
+      "text": "Weekly review",
+      "days": ["sun"]
+    }
+  ]
+}

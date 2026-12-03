@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "title": "Things to do Today",
+  "toggleShortcut": "Control+Alt+T",
+  "cardWidth": 360,
+  "maxHeightPercent": 60,
+  "launchAtLogin": false,
+  "alwaysOnTop": false,
+  "theme": {
+    "stripFrom": "#5a1408",
+    "accentFrom": "#c2410c",
+    "accentTo": "#f0883a",
+    "stripTo": "#3a1208",
+    "cardBg": "#1c1c1e",
+    "text": "#ffffff",
+    "border": "#000000"
+  },
+  "pet": {
+    "enabled": true,
+    "name": "Pip",
+    "size": 26,
+    "shape": "natural"
+  }
+}

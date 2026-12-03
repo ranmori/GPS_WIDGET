@@ -18,7 +18,8 @@ export function loadState(): WindowState {
       y: typeof parsed.y === 'number' ? parsed.y : undefined,
       width: typeof parsed.width === 'number' ? parsed.width : DEFAULT_WIDTH,
       height: typeof parsed.height === 'number' ? parsed.height : DEFAULT_HEIGHT,
-      moved: Boolean(parsed.moved)
+      moved: Boolean(parsed.moved),
+      alwaysOnTop: Boolean(parsed.alwaysOnTop)
     };
   } catch {
     return { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, moved: false };
@@ -54,12 +55,19 @@ export function isOnScreen(x: number, y: number, width: number): boolean {
   });
 }
 
-/** 60% of the work area of the display the window sits on. */
-export function maxHeightFor(bounds: Electron.Rectangle): number {
-  return Math.round(screen.getDisplayMatching(bounds).workArea.height * 0.6);
+/**
+ * A share of the work area of the display the window sits on — 60% unless
+ * settings.json says otherwise.
+ */
+export function maxHeightFor(bounds: Electron.Rectangle, percent = 60): number {
+  return Math.round((screen.getDisplayMatching(bounds).workArea.height * percent) / 100);
 }
 
 /** Content height, clamped to that maximum. */
-export function clampHeight(requested: number, bounds: Electron.Rectangle): number {
-  return Math.max(120, Math.min(Math.ceil(requested), maxHeightFor(bounds)));
+export function clampHeight(
+  requested: number,
+  bounds: Electron.Rectangle,
+  percent = 60
+): number {
+  return Math.max(120, Math.min(Math.ceil(requested), maxHeightFor(bounds, percent)));
 }
