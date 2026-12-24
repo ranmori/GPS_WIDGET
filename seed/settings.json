@@ -20,5 +20,20 @@
     "name": "Pip",
     "size": 26,
     "shape": "natural"
+  },
+  "mobile": {
+    "enabled": false,
+    "port": 7373
+  },
+  "voice": {
+    "enabled": false,
+    "maxCharacters": 4000
+  },
+  "reminders": {
+    "enabled": true,
+    "leadMinutes": 5,
+    "blocks": true,
+    "digest": true,
+    "digestAt": "08:00"
   }
 }

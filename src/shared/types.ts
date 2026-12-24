@@ -152,7 +152,120 @@ export interface PetSettings {
   shape: 'natural' | 'circle';
 }
 
+/**
+ * Phone access: a small HTTP server inside the app that serves a read-and-tick
+ * page to a phone on the same network. Off by default — with it off the widget
+ * opens no socket at all.
+ */
+export interface MobileSettings {
+  enabled: boolean;
+  port: number;
+}
+
+/** What the phone-access server is doing right now, as the card is told it. */
+export interface MobileStatus {
+  running: boolean;
+  port: number | null;
+  /** The address to open on the phone, token and all. */
+  url: string | null;
+  /** Why it is not running, if it tried and failed. */
+  error: string | null;
+}
+
+/**
+ * Voice notes: talk instead of typing, and have what you said turned into
+ * tasks you confirm one at a time.
+ *
+ * The speech itself is done by the device you are already holding — the
+ * keyboard's dictation on a phone, Win+H on Windows — so the widget never
+ * handles audio, downloads an engine or makes a network call. What arrives
+ * here is already text; the work is tidying it, splitting it and asking about
+ * each piece.
+ */
+export interface VoiceSettings {
+  enabled: boolean;
+  /** A single dictation longer than this is refused rather than stored. */
+  maxCharacters: number;
+}
+
+/** One thing you said, and the tasks it was split into. */
+export interface VoiceNote {
+  /** The timestamp it arrived under, e.g. "2026-12-20T143005". */
+  id: string;
+  /** An ISO timestamp, for ordering and for the review screen's heading. */
+  at: string;
+  /** Where it came from, so the card can say "from your phone". */
+  from: 'card' | 'phone';
+  /** Exactly what was dictated, kept so a bad split can be looked at. */
+  text: string;
+  /** The same thing with the filler words taken out. */
+  cleaned: string;
+  /** What the review screen opens on. */
+  drafts: DraftTask[];
+}
+
+/** A task the splitter suggests, before the user has confirmed anything. */
+export interface DraftTask {
+  text: string;
+  /** YYYY-MM-DD, if a date was heard. */
+  due?: string;
+  /** P1..P5, if urgency was heard. */
+  priority?: string;
+  /** The words the date or priority was read from, so the card can show them. */
+  heard?: string;
+}
+
+/**
+ * Whether Windows actually gave us the hotkey. A shortcut is handed to one
+ * process at a time, so asking for one is a request, not a guarantee — and a
+ * refusal is invisible unless it is said out loud.
+ */
+export interface ShortcutStatus {
+  accelerator: string;
+  ok: boolean;
+  /** Why not, in words the card can show as-is. */
+  error: string | null;
+}
+
+/** What Windows will actually launch at login, and whether it is still there. */
+export interface StartupStatus {
+  enabled: boolean;
+  /** The program the login entry points at. */
+  path: string;
+  /** False when that program has been deleted or moved since. */
+  ok: boolean;
+  /** True when it is a development build rather than an installed app. */
+  fromCheckout: boolean;
+  /**
+   * True when the built copy Windows will launch is older than the code in the
+   * checkout — so a reboot would quietly start an out-of-date widget.
+   */
+  stale: boolean;
+}
+
+/** The two things that work outside the window, and so fail invisibly. */
+export interface SystemStatus {
+  shortcut: ShortcutStatus;
+  startup: StartupStatus;
+}
+
 /** data/settings.json: everything a user can change without a rebuild. */
+/**
+ * Desktop reminders. The clock times already sit in recurring.json and reach
+ * every generated day file; until now nothing ever acted on them.
+ */
+export interface ReminderSettings {
+  enabled: boolean;
+  /** Remind this many minutes before a block's start time. 0 means on the dot. */
+  leadMinutes: number;
+  /** Remind before each timed block in today's list. */
+  blocks: boolean;
+  /** One notification in the morning listing what is due today. */
+  digest: boolean;
+  /** When to send it, as HH:MM on a 24-hour clock. */
+  digestAt: string;
+}
+
 export interface Settings {
   version: number;
   title: string;
@@ -165,6 +278,9 @@ export interface Settings {
   alwaysOnTop: boolean;
   theme: ThemeSettings;
   pet: PetSettings;
+  mobile: MobileSettings;
+  voice: VoiceSettings;
+  reminders: ReminderSettings;
 }
 
 /** A pet image per mood, as data URLs. Absent moods fall back to the SVG. */

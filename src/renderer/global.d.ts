@@ -1,9 +1,21 @@
-import type { SettingsPayload, TodayFile } from '../shared/types';
+import type {
+  MobileStatus,
+  SettingsPayload,
+  SystemStatus,
+  TodayFile,
+  VoiceNote
+} from '../shared/types';
 
 /** What `addTask` answers: the new day file, and the id it gave the task. */
 interface AddResult {
   file: TodayFile;
   id: string | null;
+}
+
+/** What a dictated note answers: the note it became, or why it was refused. */
+interface NoteResult {
+  note: VoiceNote | null;
+  error: string | null;
 }
 
 /** What a pet-picture call answers: the new settings, or why it was refused. */
@@ -29,6 +41,20 @@ declare global {
       dataDir(): Promise<string>;
       getSettings(): Promise<SettingsPayload>;
       setSettings(patch: Record<string, unknown>): Promise<SettingsPayload>;
+      mobileStatus(): Promise<MobileStatus>;
+      copyMobileLink(): Promise<boolean>;
+      resetMobileToken(): Promise<MobileStatus>;
+      openTokenFile(): Promise<void>;
+      onMobile(handler: (status: MobileStatus) => void): () => void;
+      systemStatus(): Promise<SystemStatus>;
+      retryShortcut(): Promise<SystemStatus>;
+      onSystem(handler: (status: SystemStatus) => void): () => void;
+      voiceEngine(): Promise<{ problem: string | null }>;
+      transcribe(samples: Float32Array): Promise<{ text: string; error: string | null }>;
+      addNote(text: string): Promise<NoteResult>;
+      listNotes(): Promise<VoiceNote[]>;
+      discardNote(id: string): Promise<VoiceNote[]>;
+      onVoice(handler: (notes: VoiceNote[]) => void): () => void;
       choosePet(): Promise<PetResult>;
       setPet(file: string): Promise<PetResult>;
       clearPet(): Promise<PetResult>;

@@ -458,7 +458,10 @@ h1 {
   cursor: pointer;
 }
 
-.check {
+/* The settings toggles: a full-width row, not the 18px box .check draws for
+   a task. They were sharing .check, which pinned them to 18px and spilled the
+   label out over whatever came next. */
+.toggle {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -466,7 +469,7 @@ h1 {
   font-size: 13px;
 }
 
-.check input { accent-color: var(--accent-from); }
+.toggle input { accent-color: var(--accent-from); }
 
 .pet-setting {
   display: flex;
@@ -506,4 +509,207 @@ h1 {
   color: var(--accent-to);
   font-size: 12px;
   text-align: center;
+}
+
+/* ---- phone access ---- */
+.panel-input.port {
+  flex: 0 0 auto;
+  width: 86px;
+  color-scheme: dark;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The address only; the key stays in the copied link, not on screen. */
+.phone-link {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Voice notes ---------------------------------------------------- */
+
+/* The 🎤 sits beside the gear. It takes the slack from it, so with the mic
+   shown the gear simply follows along instead of both fighting for it. */
+.strip-mic {
+  -webkit-app-region: no-drag;
+  position: relative;
+  margin-left: auto;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.strip-mic:hover { opacity: 1; }
+.strip-mic:disabled { opacity: 0.4; }
+.strip-mic + .strip-gear { margin-left: 8px; }
+
+/* Anything dictated and not yet reviewed, so sitting down at the PC shows a
+   count rather than nothing. */
+.strip-badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--accent-to);
+  color: #1c1c1e;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+
+.panel.voice .panel-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.voice-close { color: var(--muted); font-size: 12px; line-height: 1; padding: 0 2px; }
+.voice-close:hover { color: #fff; }
+
+.voice-live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+/* One candidate task and its two questions. */
+.voice-draft { border-top: 1px solid #2c2c2e; margin-top: 8px; padding-top: 8px; }
+.voice-draft + .voice-draft { margin-top: 10px; }
+
+.voice-draft-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.voice-step { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* What the splitter read the date or the urgency out of, so a wrong guess is
+   obvious at a glance rather than a mystery. */
+.voice-heard {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-question { color: var(--muted); font-size: 11px; margin: 8px 0 4px; }
+
+.voice-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
+.voice-chip {
+  border: 1px solid #3a3a3c;
+  border-radius: 999px;
+  background: #2c2c2e;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 3px 9px;
+}
+
+.voice-chip:hover { color: #fff; border-color: #4a4a4c; }
+
+.voice-chip.on {
+  background: var(--accent-to);
+  border-color: var(--accent-to);
+  color: #1c1c1e;
+  font-weight: 600;
+}
+
+.voice-date {
+  border: 1px solid #3a3a3c;
+  border-radius: 6px;
+  background: #1c1c1e;
+  color: var(--text);
+  font-size: 11px;
+  padding: 2px 5px;
+  color-scheme: dark;
+}
+
+/* Says which of the two things Add will do — the same promise the Add Task
+   panel makes, in the same words. */
+.voice-note-line { color: var(--muted); font-size: 11px; margin-top: 4px; }
+
+.voice-link {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: underline;
+  margin-top: 6px;
+  padding: 2px 0;
+}
+
+.voice-link:hover { color: #fff; }
+
+.voice-transcript {
+  border-left: 2px solid #3a3a3c;
+  margin-top: 6px;
+  padding: 2px 0 2px 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  max-height: 20vh;
+  overflow-y: auto;
+}
+
+.voice-done { font-size: 12px; margin-bottom: 4px; }
+.voice-failed + .voice-failed { border-top: 1px solid #2c2c2e; margin-top: 8px; padding-top: 8px; }
+
+/* The box Win+H dictates into. Taller than the task field: a dictation is a
+   few sentences, and seeing it is what lets you notice a misheard word. */
+.voice-box {
+  min-height: 62px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* Recording: the button has to look unmistakably live, because the mic is
+   open and the only other sign of that is a Windows tray icon. */
+.panel-ghost.recording {
+  color: #ff6b6b;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* Someone who prefers no motion still gets the colour. */
+@media (prefers-reduced-motion: reduce) {
+  .panel-ghost.recording { animation: none; }
+}
+
+/* The input level while recording: enough to answer "is it hearing me?". */
+.meter {
+  flex: 1 1 auto;
+  height: 4px;
+  min-width: 40px;
+  margin: 0 8px;
+  border-radius: 2px;
+  background: #3a3a3c;
+  overflow: hidden;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent-to);
+  transition: width 90ms linear;
 }

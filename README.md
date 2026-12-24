@@ -1,7 +1,10 @@
 # GPS Widget
 
 A small always-on-top "Things to do Today" widget for Windows, driven entirely
-by plain files. No database, no accounts, no network calls.
+by plain files. No database and no accounts. It makes no network calls either,
+unless you turn on [phone access](#phone-access) — and then only to your own
+phone, on your own Wi-Fi. [Voice notes](#voice-notes) are transcribed on your
+own PC, so your speech never leaves it either.
 
 ## Using this yourself
 
@@ -13,9 +16,16 @@ ships a blank template rather than somebody else's goals.
 git clone <this repo> gps-widget
 cd gps-widget
 npm install
-npm start        # build + run
-npm run dist     # a real installer in .\release (NSIS, per-user, no admin)
+npm start           # build + run
+npm run fetch:model # the speech model, ~640 MB, once
+npm run dist        # a real installer in .\release (NSIS, per-user, no admin)
 ```
+
+`npm run dist` fetches the model itself if it is not there, so the installer
+always contains it — the person you hand it to downloads nothing. Each file is
+checked against the hash Hugging Face publishes before it is kept. Running the
+widget without the model is fine too: the **Record** button simply does not
+appear, and <kbd>Win</kbd>+<kbd>H</kbd> still works.
 
 On the first run it creates `%USERPROFILE%\gps-widget\data`, copies the
 template plan into `gps\<this month>.md` and writes a `settings.json` you can
@@ -71,6 +81,153 @@ the card says so at the bottom (hover it for the reason).
 | `pet.name` | `Pip` | used in the pet's tooltip |
 | `pet.size` | `26` | pet size in px, 16–64 |
 | `pet.shape` | `natural` | `natural` shows all of your picture; `circle` crops it to a round badge |
+| `mobile.enabled` | `false` | serve the phone page on your network — see below |
+| `mobile.port` | `7373` | the port it listens on, 1024–65535 |
+
+## Phone access
+
+Off until you ask for it. With it on, the widget serves a small page to your
+phone: today's list, and ticking it off. Everything else — adding, editing,
+the settings, the pet — stays on the card, where the files are.
+
+⚙ → **Phone access** → **Copy link**, then open that link on your phone. Add it
+to the home screen and it opens full-screen with its own icon.
+
+- **Your plan does not leave this PC.** The phone reads it over your own
+  network; nothing is uploaded and there is no account anywhere.
+- **It works while this PC is awake and on the same Wi-Fi.** Asleep, or on
+  mobile data, the page says so rather than showing you a stale list.
+- **The link holds the key** — treat it like a password. Anything on your
+  network that has it can see and tick your list. **New key** in the panel
+  locks every phone out until it opens the new link.
+- Windows asks about the firewall the first time it starts. Allow it on
+  **private networks**; it does not need public ones.
+- A tick from the phone goes through exactly the same code as a tick on the
+  card: a task from your plan is written back into `gps/YYYY-MM.md`, and a
+  recurring block into the day file. Both cards update within a second.
+
+## Voice notes
+
+Off until you ask for it. With it on, you can talk instead of typing: 🎤 in the
+header strip opens a box, you dictate into it, and the widget turns what you
+said into tasks you go through one at a time.
+
+**There is nothing to set up and nothing to sign up for.** There are two ways
+to get words into the box, and neither one leaves the machine:
+
+- **Record** — the widget listens, and transcribes it here, on your PC, with
+  NVIDIA's Parakeet model, which ships inside the installer. The first
+  recording takes a second or two longer while the model loads; after that a
+  sentence comes back in well under a second. The microphone is opened only
+  while you are recording.
+
+  The model is loaded on the first recording, not at startup, and released
+  three minutes after the last one. It needs about 800 MB while loaded, so
+  holding it permanently would be rude on a widget that otherwise idles under
+  100 MB; reloading costs a few seconds, which is why it waits a few minutes
+  rather than dropping it the moment you stop talking.
+
+  **On accents.** The model was chosen by measuring accented speech rather than
+  by reputation, because getting this wrong is not obvious — it is not that the
+  widget fails, it is that the task comes out quietly wrong. On the same
+  German-accented sentence, Whisper's English-only `base.en` lost both the due
+  date and the urgency, so the task was saved with neither; multilingual
+  `base`, at the same size, kept both; `small` was better again but seven times
+  slower; Parakeet got every word but one, and was the fastest of all of them.
+  English-only models are trained almost entirely on native English and it
+  shows. Most of the installer's size is this model, and that is a deliberate
+  trade.
+- **<kbd>Win</kbd>+<kbd>H</kbd>** — Windows' own voice typing, if you prefer
+  it, or if you would rather the widget never asked for a microphone at all.
+  On the phone, the mic on your keyboard does the same job.
+
+Either way the words land in the box first, so you can fix a mishearing before
+it becomes a task. Nothing is uploaded and nothing is downloaded at runtime.
+What the widget does next is the part dictation does not:
+
+1. **The filler words come out.** `um`, `uh`, `like`, `you know`, `basically`,
+   a stutter repeated twice — all dropped.
+2. **It is split into separate tasks**, at sentence ends and at the words that
+   join two of them (`and then`, `also`, `after that`). The run-up goes too:
+   "I need to email Dana" becomes "Email Dana".
+3. **A date or an urgency you said is lifted out.** "tomorrow", "by Friday",
+   "end of the month", "in two days" become a due date; "urgent", "high
+   priority", "no rush" become P1, P2 and P4. The words are taken out of the
+   task text, and the card shows what it heard them from.
+4. **Then it asks.** One card per task: the wording (editable), *When is it
+   due?* and *How urgent?*, then **Add task** or **Skip**. Nothing is written
+   until you answer — a misheard "Friday" costs you a tap, not a wrong task.
+
+So "um, so I need to, like, email Dana about the visa tomorrow, and also book
+the dentist, that one's urgent" arrives as two tasks: *Email Dana about the
+visa*, due tomorrow, and *Book the dentist* at P1 — each waiting for you to
+confirm it.
+
+A task you keep goes in through the same path as **Add/Edit Task**: with a date
+it becomes a real line in `gps\YYYY-MM.md`, without one it is for today only.
+
+### From the phone
+
+The phone page gets the same button, and the notes you dictate are **kept on the
+phone until it can reach the PC** — so you can talk on the bus and they arrive
+when you are back on your Wi-Fi. The page says how many are waiting.
+
+The review itself happens on the card: that is where your plan files are, and
+where there is room for the questions. Sit down, and the card opens on them.
+
+### Settings
+
+```json
+"voice": { "enabled": false, "maxCharacters": 4000 }
+```
+
+`maxCharacters` caps one dictation. Notes wait in `data\voice` as one small
+JSON file each, and are deleted once you have been through them.
+
+## Reminders
+
+Every timed block in your plan already carries a clock time — `09:00-09:15` for
+outreach, `13:00-14:30` for the learning slot. Reminders turn those into
+desktop notifications, and send one summary of the day each morning.
+
+Unlike phone access and voice notes, this is **on by default**. Those two are
+off until you ask because each opens a way in, a socket or a microphone; a
+reminder only goes out, so the reason to keep them shut does not apply here.
+⚙ → *Reminders* turns it off, or changes any of it:
+
+```json
+"reminders": {
+  "enabled": true,
+  "leadMinutes": 5,
+  "blocks": true,
+  "digest": true,
+  "digestAt": "08:00"
+}
+```
+
+`leadMinutes` is how far ahead of a block to speak up; `0` means on the dot.
+`blocks` covers the per-block nudges and `digest` the morning summary, each
+able to run without the other.
+
+Some deliberate quiet:
+
+- **A block you have already ticked off says nothing.** Nagging about finished
+  work is how people come to turn reminders off.
+- **A block missed while the PC was asleep is not announced hours late.** If
+  the machine wakes at two in the afternoon, the nine o'clock block is long
+  gone and a toast for it is just noise. The cutoff is ten minutes, slightly
+  under the shortest block in the plan, so you only hear about a block while
+  there is still time to start it.
+- **The morning summary is the exception, and does arrive late.** It describes
+  the whole day rather than one moment, so switching the PC on at ten still
+  tells you what the day holds.
+- **A block with no time of its own stays quiet** — the interview question of
+  the day is "inside the learning slot", and the plan does not say when that
+  is, so it appears only in the summary.
+
+What has already been sent today is kept in `reminders-sent.json` in the app's
+own folder, not in `data`: it is bookkeeping rather than part of the plan, and
+it is what stops a restart from repeating the morning summary.
 
 ## Your own pet picture
 
@@ -102,12 +259,17 @@ cd C:\widgets
 npm install      # once
 npm start        # build + run
 npm run dev      # vite dev server + electron, hot reload for the UI
+npm run typecheck  # main, card and phone page
 ```
+
+Three builds come out of `npm run build`: `dist\main` (the Electron main
+process), `dist\renderer` (the card) and `dist\mobile` (the phone page,
+served only when phone access is on).
 
 The window is a frameless 360px card — 6px black border, 28px corners, a warm
 gradient strip across the top — always on top, on a transparent window with no
 native shadow. Everything inside the card is opaque: no blur, no animation.
-Inter is bundled locally, so the UI makes no network request of any kind. It
+Inter is bundled locally, so the card makes no network request of any kind. It
 opens at the top right of your primary display with a 16px margin, and
 remembers wherever you drag it afterwards. Its height follows the content, up
 to 60% of the screen (`maxHeightPercent`), and the list scrolls inside past
@@ -153,6 +315,8 @@ template in `seed\`.
 | `recurring.json` | daily blocks by weekday (learning slot, LeetCode, project work, outreach, shadowing, weekly review) |
 | `today\YYYY-MM-DD.json` | the generated day list; checkbox state saves here |
 | `weeks\YYYY-Www.json` | a week's plan as `/plan-week` recorded it |
+| `mobile.json` | the phone-access key, made on first use — see [Phone access](#phone-access) |
+| `voice\` | dictated notes waiting to be reviewed, one `.json` each — see [Voice notes](#voice-notes) |
 
 The widget reads the GPS markdown directly, parsing lines of this shape:
 
@@ -199,6 +363,9 @@ disappear when the list is rebuilt.
   window is visible. Hidden window, no timer.
 - `backgroundThrottling` left on, no continuous animations, no network calls,
   devtools off in a packaged build.
+- Phone access, when it is on, is one idle socket: the page is pushed changes
+  rather than polling for them, and the heartbeat is one comment every 25
+  seconds. With it off — the default — no socket is opened at all.
 - The pet is inline SVG with no sprite sheet or font behind it — or one still
   image you chose, read once and handed over as a data URL — and it has no
   timer of its own: its mood is derived from the list on render. The only

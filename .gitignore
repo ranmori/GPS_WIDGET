@@ -5,3 +5,7 @@ release/
 
 # Your plan and settings live in %USERPROFILE%\gps-widget\data, never in the repo.
 /data/
+
+# The speech model: ~640 MB, fetched by `npm run fetch:model`, bundled by the
+# installer. Too big for git, and reproducible from its published hashes.
+models/

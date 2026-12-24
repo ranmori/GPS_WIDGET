@@ -19,15 +19,19 @@ export const todayDir = () => path.join(dataDir(), 'today');
 export const recurringPath = () => path.join(dataDir(), 'recurring.json');
 export const overridesPath = () => path.join(dataDir(), 'overrides.json');
 export const settingsPath = () => path.join(dataDir(), 'settings.json');
+/** The phone access token, kept out of settings.json so it is never pasted about. */
+export const mobilePath = () => path.join(dataDir(), 'mobile.json');
 /** Your own pet pictures: pet.png, plus optional idle/pleased/delighted. */
 export const petDir = () => path.join(dataDir(), 'pet');
+/** Voice notes: one small .json per dictation, until it has been reviewed. */
+export const voiceDir = () => path.join(dataDir(), 'voice');
 
 export const gpsPath = (month: string) => path.join(gpsDir(), `${month}.md`);
 export const weekPath = (week: string) => path.join(weeksDir(), `${week}.json`);
 export const todayPath = (date: string) => path.join(todayDir(), `${date}.json`);
 
 export function ensureDirs(): void {
-  for (const dir of [dataDir(), gpsDir(), weeksDir(), todayDir(), petDir()]) {
+  for (const dir of [dataDir(), gpsDir(), weeksDir(), todayDir(), petDir(), voiceDir()]) {
     fs.mkdirSync(dir, { recursive: true });
   }
 }

@@ -34,7 +34,17 @@ export const DEFAULT_SETTINGS: Settings = {
   launchAtLogin: false,
   alwaysOnTop: false,
   theme: DEFAULT_THEME,
-  pet: { enabled: true, name: 'Pip', size: 26, shape: 'natural' }
+  pet: { enabled: true, name: 'Pip', size: 26, shape: 'natural' },
+  // Off for a fresh install: nothing listens on the network until you ask for
+  // it in Settings. 7373 is well clear of the usual dev-server ports.
+  mobile: { enabled: false, port: 7373 },
+  // Off for a fresh install, like everything else that adds a way in.
+  voice: { enabled: false, maxCharacters: 4000 },
+  // On, unlike the others. Phone access and voice are off until asked for
+  // because each opens a way in — a socket, a microphone. A reminder only
+  // goes out, so the reason those are off does not apply to it, and a
+  // checklist whose blocks have clock times is expected to speak up.
+  reminders: { enabled: true, leadMinutes: 5, blocks: true, digest: true, digestAt: '08:00' }
 };
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -52,6 +62,16 @@ const PET_EXT: Record<string, string> = {
 };
 
 type Problem = (message: string) => void;
+
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/** A wall-clock time such as "08:00". Anything else falls back, and says so. */
+function clock(value: unknown, fallback: string, field: string, note: Problem): string {
+  if (value === undefined) return fallback;
+  if (typeof value === 'string' && HHMM.test(value.trim())) return value.trim();
+  note(`settings.json: ${field} should be a time like "08:00" — using "${fallback}"`);
+  return fallback;
+}
 
 function str(value: unknown, fallback: string, field: string, note: Problem): string {
   if (value === undefined) return fallback;
@@ -135,6 +155,9 @@ export function validateSettings(raw: unknown, note: Problem): Settings {
   const file = asObject(raw);
   const theme = asObject(file.theme);
   const pet = asObject(file.pet);
+  const mobile = asObject(file.mobile);
+  const voice = asObject(file.voice);
+  const reminders = asObject(file.reminders);
   const d = DEFAULT_SETTINGS;
 
   return {
@@ -166,6 +189,40 @@ export function validateSettings(raw: unknown, note: Problem): Settings {
       name: str(pet.name, d.pet.name, 'pet.name', note),
       size: num(pet.size, d.pet.size, 'pet.size', 16, 64, note),
       shape: choice(pet.shape, d.pet.shape, 'pet.shape', ['natural', 'circle'] as const, note)
+    },
+    mobile: {
+      enabled: bool(mobile.enabled, d.mobile.enabled, 'mobile.enabled', note),
+      // Below 1024 needs privileges on some systems and collides with real
+      // services; above 65535 is not a port at all.
+      port: num(mobile.port, d.mobile.port, 'mobile.port', 1024, 65535, note)
+    },
+    reminders: {
+      enabled: bool(reminders.enabled, d.reminders.enabled, 'reminders.enabled', note),
+      // 0 means on the dot. Beyond an hour ahead it is not a reminder for that
+      // block any more.
+      leadMinutes: num(
+        reminders.leadMinutes,
+        d.reminders.leadMinutes,
+        'reminders.leadMinutes',
+        0,
+        60,
+        note
+      ),
+      blocks: bool(reminders.blocks, d.reminders.blocks, 'reminders.blocks', note),
+      digest: bool(reminders.digest, d.reminders.digest, 'reminders.digest', note),
+      digestAt: clock(reminders.digestAt, d.reminders.digestAt, 'reminders.digestAt', note)
+    },
+    voice: {
+      enabled: bool(voice.enabled, d.voice.enabled, 'voice.enabled', note),
+      // Enough for a long ramble; short of what a pasted document would be.
+      maxCharacters: num(
+        voice.maxCharacters,
+        d.voice.maxCharacters,
+        'voice.maxCharacters',
+        200,
+        20000,
+        note
+      )
     }
   };
 }

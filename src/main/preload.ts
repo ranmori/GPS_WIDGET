@@ -1,10 +1,17 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { SettingsPayload, TodayFile } from '../shared/types';
+import type { SettingsPayload, SystemStatus, TodayFile, VoiceNote } from '../shared/types';
+import type { ServerStatus } from './server';
 
 /** What `today:add` answers: the new day file, and the id it gave the task. */
 export interface AddResult {
   file: TodayFile;
   id: string | null;
+}
+
+/** What a dictated note answers: the note it became, or why it was refused. */
+export interface NoteResult {
+  note: VoiceNote | null;
+  error: string | null;
 }
 
 /** What a pet-picture call answers: the new settings, or why it was refused. */
@@ -37,6 +44,47 @@ const api = {
   /** Save a change from the Settings panel into data/settings.json. */
   setSettings: (patch: Record<string, unknown>): Promise<SettingsPayload> =>
     ipcRenderer.invoke('settings:set', patch),
+  /**
+   * The hotkey and launch-at-login: the two things that work outside the
+   * window, and so fail where nobody would otherwise see it.
+   */
+  systemStatus: (): Promise<SystemStatus> => ipcRenderer.invoke('system:status'),
+  retryShortcut: (): Promise<SystemStatus> => ipcRenderer.invoke('system:retryShortcut'),
+  onSystem: (handler: (status: SystemStatus) => void): (() => void) => {
+    const listener = (_e: unknown, status: SystemStatus) => handler(status);
+    ipcRenderer.on('system:changed', listener);
+    return () => ipcRenderer.removeListener('system:changed', listener);
+  },
+  /** Phone access: whether the server is up, and the link to open on the phone. */
+  mobileStatus: (): Promise<ServerStatus> => ipcRenderer.invoke('mobile:status'),
+  copyMobileLink: (): Promise<boolean> => ipcRenderer.invoke('mobile:copyLink'),
+  resetMobileToken: (): Promise<ServerStatus> => ipcRenderer.invoke('mobile:resetToken'),
+  openTokenFile: (): Promise<void> => ipcRenderer.invoke('mobile:openTokenFile'),
+  /** Fired when the server starts, stops or fails. */
+  onMobile: (handler: (status: ServerStatus) => void): (() => void) => {
+    const listener = (_e: unknown, status: ServerStatus) => handler(status);
+    ipcRenderer.on('mobile:changed', listener);
+    return () => ipcRenderer.removeListener('mobile:changed', listener);
+  },
+  /**
+   * Voice notes. Dictated by Windows into an ordinary text box, split into
+   * candidate tasks here, and then added — whatever you keep — through
+   * `addTask`, the same path the Add Task panel uses.
+   */
+  /** Whether a record button can be offered, and if not, why not. */
+  voiceEngine: (): Promise<{ problem: string | null }> => ipcRenderer.invoke('voice:engine'),
+  /** Recorded mono 16 kHz samples in; the words heard out. */
+  transcribe: (samples: Float32Array): Promise<{ text: string; error: string | null }> =>
+    ipcRenderer.invoke('voice:transcribe', samples),
+  addNote: (text: string): Promise<NoteResult> => ipcRenderer.invoke('voice:add', text),
+  listNotes: (): Promise<VoiceNote[]> => ipcRenderer.invoke('voice:list'),
+  discardNote: (id: string): Promise<VoiceNote[]> => ipcRenderer.invoke('voice:discard', id),
+  /** Fired when a note arrives from a phone, or one is added here. */
+  onVoice: (handler: (notes: VoiceNote[]) => void): (() => void) => {
+    const listener = (_e: unknown, notes: VoiceNote[]) => handler(notes);
+    ipcRenderer.on('voice:changed', listener);
+    return () => ipcRenderer.removeListener('voice:changed', listener);
+  },
   choosePet: (): Promise<PetResult> => ipcRenderer.invoke('pet:choose'),
   setPet: (file: string): Promise<PetResult> => ipcRenderer.invoke('pet:set', file),
   clearPet: (): Promise<PetResult> => ipcRenderer.invoke('pet:clear'),

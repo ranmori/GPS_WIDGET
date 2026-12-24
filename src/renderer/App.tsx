@@ -1,29 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Settings, SettingsPayload, TodayFile, TodayItem } from '../shared/types';
+import type {
+  DraftTask,
+  MobileStatus,
+  Settings,
+  SettingsPayload,
+  TodayFile,
+  SystemStatus,
+  TodayItem,
+  VoiceNote
+} from '../shared/types';
 import Pet, { petMood } from './Pet';
-
-const DAY_FMT: Intl.DateTimeFormatOptions = {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric'
-};
-const DUE_FMT: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
-
-function dateFromKey(key: string): Date {
-  const [y, m, d] = key.split('-').map(Number);
-  return new Date(y, m - 1, d);
-}
-
-function dueLabel(due: string | undefined, today: string): string | null {
-  if (!due) return null;
-  if (due === today) return 'today';
-  const days = Math.round((dateFromKey(due).getTime() - dateFromKey(today).getTime()) / 86_400_000);
-  if (days === 1) return 'tomorrow';
-  if (days === -1) return 'yesterday';
-  if (days < 0) return `${Math.abs(days)}d late`;
-  return dateFromKey(due).toLocaleDateString(undefined, DUE_FMT);
-}
+import { VoiceButton, VoicePanel } from './Voice';
+import { DAY_FMT, dateFromKey, dueLabel } from '../shared/format';
 
 /**
  * The widget's only timer: the clock, aligned to the next minute and running
@@ -297,7 +285,10 @@ const FALLBACK: SettingsPayload = {
       text: '#ffffff',
       border: '#000000'
     },
-    pet: { enabled: true, name: 'Pip', size: 26, shape: 'natural' }
+    pet: { enabled: true, name: 'Pip', size: 26, shape: 'natural' },
+    mobile: { enabled: false, port: 7373 },
+    voice: { enabled: false, maxCharacters: 4000 },
+    reminders: { enabled: true, leadMinutes: 5, blocks: true, digest: true, digestAt: '08:00' }
   },
   petImages: {},
   warnings: []
@@ -320,11 +311,34 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** Why a picture was refused, e.g. too big or not an image. */
   const [petError, setPetError] = useState<string | null>(null);
+  /** Phone access, as the main process reports it. */
+  const [mobile, setMobile] = useState<MobileStatus>({
+    running: false,
+    port: null,
+    url: null,
+    error: null
+  });
+  const [copied, setCopied] = useState(false);
+  /** The hotkey and launch-at-login, which fail outside the window. */
+  const [system, setSystem] = useState<SystemStatus | null>(null);
+  /** Voice notes waiting to be reviewed. */
+  const [notes, setNotes] = useState<VoiceNote[]>([]);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   /** A picture is being dragged over the card. */
   const [dropping, setDropping] = useState(false);
   /** The task being edited in the panel, if any. */
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const addRef = useRef<HTMLInputElement>(null);
+
+  /**
+   * A task kept in the review goes in through the very same call the Add Task
+   * panel uses, so a dated one becomes a real line in the plan file and an
+   * undated one is for today only. Voice adds no second way to write a task.
+   */
+  const addFromVoice = useCallback(async (task: DraftTask) => {
+    const added = await window.todayApi.addTask(task.text, task.due, task.priority);
+    setFile(added.file);
+  }, []);
 
   useEffect(() => {
     void window.todayApi.getToday().then(setFile);
@@ -337,6 +351,32 @@ export default function App() {
     void window.todayApi.getSettings().then(setConfig);
     return window.todayApi.onSettings(setConfig);
   }, []);
+
+  useEffect(() => {
+    void window.todayApi.mobileStatus().then(setMobile);
+    return window.todayApi.onMobile(setMobile);
+  }, []);
+
+  useEffect(() => {
+    void window.todayApi.systemStatus().then(setSystem);
+    return window.todayApi.onSystem(setSystem);
+  }, []);
+
+  // Voice notes: what is waiting now, and anything that arrives from a phone
+  // while the card is open.
+  useEffect(() => {
+    void window.todayApi.listNotes().then(setNotes);
+    return window.todayApi.onVoice(setNotes);
+  }, []);
+
+  /**
+   * A note waiting opens its review on its own. The point of the feature is
+   * that you talk while you are out and the tasks are there when you sit down;
+   * having to remember to go and look for them would undo that.
+   */
+  useEffect(() => {
+    if (notes.length) setVoiceOpen(true);
+  }, [notes]);
 
   /** The theme, straight onto the document as the CSS variables styles.css reads. */
   useEffect(() => {
@@ -420,7 +460,10 @@ export default function App() {
         ...current.settings,
         ...patch,
         theme: { ...current.settings.theme, ...((patch.theme as object) ?? {}) },
-        pet: { ...current.settings.pet, ...((patch.pet as object) ?? {}) }
+        pet: { ...current.settings.pet, ...((patch.pet as object) ?? {}) },
+        mobile: { ...current.settings.mobile, ...((patch.mobile as object) ?? {}) },
+        voice: { ...current.settings.voice, ...((patch.voice as object) ?? {}) },
+        reminders: { ...current.settings.reminders, ...((patch.reminders as object) ?? {}) }
       }
     }));
     for (const [key, value] of Object.entries(patch)) {
@@ -566,6 +609,17 @@ export default function App() {
         <span className="strip-time">
           {now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
         </span>
+        {settings.voice.enabled && (
+          <VoiceButton
+            waiting={notes.length}
+            open={voiceOpen}
+            onToggle={() => {
+              setVoiceOpen((open) => !open);
+              setSettingsOpen(false);
+              setPanelOpen(false);
+            }}
+          />
+        )}
         <button
           type="button"
           className="strip-gear"
@@ -625,6 +679,32 @@ export default function App() {
           <div className="warning" title={config.warnings.join('\n')}>
             {config.warnings.length} setting{config.warnings.length > 1 ? 's' : ''} ignored — hover
             to see why
+          </div>
+        ) : null}
+
+        {/* The hotkey is the usual way in, so when Windows has refused it the
+            card has to say so — pressing it and getting nothing looks like the
+            widget is broken, not like another app took the keys. */}
+        {system && !system.shortcut.ok ? (
+          <div className="warning" title={system.shortcut.error ?? ''}>
+            {system.shortcut.error} — use the tray icon, or pick another hotkey in ⚙
+          </div>
+        ) : null}
+
+        {/* Launch-at-login pointing at something that is no longer there is
+            invisible until the morning it does not start. */}
+        {system && system.startup.enabled && !system.startup.ok ? (
+          <div className="warning" title={system.startup.path}>
+            Start with Windows points at a program that is gone — hover to see where
+          </div>
+        ) : null}
+
+        {/* Startup launches the built copy, which is only as new as the last
+            `npm run dist`. Starting an old widget after a reboot, and not being
+            told, is the same silent failure in a different coat. */}
+        {system && system.startup.enabled && system.startup.ok && system.startup.stale ? (
+          <div className="warning" title={system.startup.path}>
+            Start with Windows would launch an older build — run npm run dist
           </div>
         ) : null}
 
@@ -778,8 +858,23 @@ export default function App() {
             <div className="panel-hint">
               Click the box, then hold the keys you want — at least one of Ctrl, Alt or Shift.
             </div>
+            {system && !system.shortcut.ok && (
+              <>
+                <div className="panel-error">{system.shortcut.error}</div>
+                <div className="panel-actions">
+                  <button
+                    type="button"
+                    className="panel-ghost"
+                    title="Ask Windows for it again — useful once the app holding it is closed"
+                    onClick={() => void window.todayApi.retryShortcut().then(setSystem)}
+                  >
+                    Try again
+                  </button>
+                </div>
+              </>
+            )}
 
-            <label className="check">
+            <label className="toggle">
               <input
                 type="checkbox"
                 checked={settings.launchAtLogin}
@@ -787,8 +882,17 @@ export default function App() {
               />
               <span>Start with Windows</span>
             </label>
+            {settings.launchAtLogin && system && (
+              <div className={system.startup.ok && !system.startup.stale ? 'panel-hint' : 'panel-error'} title={system.startup.path}>
+                {!system.startup.ok
+                  ? 'That program is gone — it is repointed next time the widget starts'
+                  : system.startup.stale
+                    ? `Launches ${system.startup.path.split(/[\\/]/).pop()}, which is older than your code — run npm run dist to refresh it`
+                    : `Launches ${system.startup.path.split(/[\\/]/).pop()}`}
+              </div>
+            )}
 
-            <label className="check">
+            <label className="toggle">
               <input
                 type="checkbox"
                 checked={settings.alwaysOnTop}
@@ -797,10 +901,190 @@ export default function App() {
               <span>Keep on top of other windows</span>
             </label>
 
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={settings.mobile.enabled}
+                onChange={(e) => {
+                  setCopied(false);
+                  saveSetting({ mobile: { enabled: e.target.checked } });
+                }}
+              />
+              <span>Phone access</span>
+            </label>
+
+            {settings.mobile.enabled && (
+              <>
+                <label className="field">
+                  <span>Port</span>
+                  <input
+                    className="panel-input port"
+                    type="number"
+                    min={1024}
+                    max={65535}
+                    value={settings.mobile.port}
+                    onChange={(e) => {
+                      const port = Number(e.target.value);
+                      if (port >= 1024 && port <= 65535) saveSetting({ mobile: { port } });
+                    }}
+                  />
+                </label>
+
+                {mobile.url ? (
+                  <>
+                    <div className="phone-link" title={mobile.url}>
+                      {mobile.url.replace(/\?k=.*$/, '')}
+                    </div>
+                    <div className="choices">
+                      <button
+                        type="button"
+                        className="panel-ghost"
+                        onClick={() =>
+                          void window.todayApi.copyMobileLink().then((ok) => setCopied(ok))
+                        }
+                      >
+                        {copied ? 'Copied' : 'Copy link'}
+                      </button>
+                      <button
+                        type="button"
+                        className="panel-ghost"
+                        title="Every phone has to open the new link before it works again"
+                        onClick={() =>
+                          void window.todayApi.resetMobileToken().then((next) => {
+                            setMobile(next);
+                            setCopied(false);
+                          })
+                        }
+                      >
+                        New key
+                      </button>
+                    </div>
+                    <div className="panel-hint">
+                      Paste that link into your phone's browser, on the same Wi-Fi, and add it to
+                      the home screen. The copied link holds the key — treat it like a password.
+                    </div>
+                  </>
+                ) : (
+                  <div className="panel-error">
+                    {mobile.error ?? 'Starting…'}
+                  </div>
+                )}
+                <div className="panel-hint">
+                  Your plan stays on this PC. The phone can see today's list and tick it off, and
+                  only while this PC is awake.
+                </div>
+              </>
+            )}
+
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={settings.voice.enabled}
+                onChange={(e) => saveSetting({ voice: { enabled: e.target.checked } })}
+              />
+              <span>Voice notes</span>
+            </label>
+
+            {settings.voice.enabled && (
+              <div className="panel-hint">
+                🎤 in the strip opens a box. <strong>Record</strong> listens and transcribes
+                it here on this PC; <strong>Win+H</strong> is Windows' own voice typing, if you
+                prefer it. Either way the words land in the box, and the widget splits them into
+                tasks and asks you about each one. Your phone can send one too, using its
+                keyboard's dictation. Nothing is transcribed anywhere but on your own devices.
+              </div>
+            )}
+
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={settings.reminders.enabled}
+                onChange={(e) => saveSetting({ reminders: { enabled: e.target.checked } })}
+              />
+              <span>Reminders</span>
+            </label>
+
+            {settings.reminders.enabled && (
+              <>
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.reminders.blocks}
+                    onChange={(e) => saveSetting({ reminders: { blocks: e.target.checked } })}
+                  />
+                  <span>Before each timed block</span>
+                </label>
+
+                {settings.reminders.blocks && (
+                  <label className="field">
+                    <span>Minutes before</span>
+                    <input
+                      className="panel-input port"
+                      type="number"
+                      min={0}
+                      max={60}
+                      value={settings.reminders.leadMinutes}
+                      onChange={(e) => {
+                        const leadMinutes = Number(e.target.value);
+                        if (leadMinutes >= 0 && leadMinutes <= 60) {
+                          saveSetting({ reminders: { leadMinutes } });
+                        }
+                      }}
+                    />
+                  </label>
+                )}
+
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.reminders.digest}
+                    onChange={(e) => saveSetting({ reminders: { digest: e.target.checked } })}
+                  />
+                  <span>One summary each morning</span>
+                </label>
+
+                {settings.reminders.digest && (
+                  <label className="field">
+                    <span>Summary at</span>
+                    <input
+                      className="panel-input port"
+                      type="time"
+                      value={settings.reminders.digestAt}
+                      onChange={(e) => {
+                        const digestAt = e.target.value;
+                        if (/^([01]\d|2[0-3]):([0-5]\d)$/.test(digestAt)) {
+                          saveSetting({ reminders: { digestAt } });
+                        }
+                      }}
+                    />
+                  </label>
+                )}
+
+                <div className="panel-hint">
+                  Reminders use the clock times already in your plan — the 09:00 outreach, the
+                  13:00 learning slot. A block you have already ticked off stays quiet, and one
+                  missed while the PC was asleep is not announced hours late. The interview
+                  question of the day has no time of its own, so it only appears in the morning
+                  summary.
+                </div>
+              </>
+            )}
+
             <div className="panel-hint">
               All of this is kept in settings.json — tray icon → Open settings file.
             </div>
           </div>
+        )}
+
+        {settings.voice.enabled && voiceOpen && (
+          <VoicePanel
+            today={file?.date ?? ''}
+            notes={notes}
+            maxCharacters={settings.voice.maxCharacters}
+            onNotes={setNotes}
+            onAdd={addFromVoice}
+            onOpen={setVoiceOpen}
+          />
         )}
 
         {panelOpen && (

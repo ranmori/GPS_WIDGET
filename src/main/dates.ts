@@ -1,14 +1,14 @@
 import type { Weekday } from '../shared/types';
+import { addDays, toDateKey } from '../shared/format';
 
 const WEEKDAYS: Weekday[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
-/** Local-time YYYY-MM-DD (never UTC: the widget is about the user's day). */
-export function toDateKey(d: Date = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+/**
+ * Date keys live in shared/format.ts, so the phone page and the voice drafts
+ * can do the same arithmetic. They are re-exported here, where the rest of the
+ * main process already looks for them.
+ */
+export { addDays, toDateKey };
 
 export function toMonthKey(d: Date = new Date()): string {
   return toDateKey(d).slice(0, 7);
@@ -41,10 +41,4 @@ export function weekBounds(d: Date = new Date()): { start: string; end: string }
   const sunday = new Date(monday);
   sunday.setDate(monday.getDate() + 6);
   return { start: toDateKey(monday), end: toDateKey(sunday) };
-}
-
-/** `date` (YYYY-MM-DD) shifted by n days, as a date key. */
-export function addDays(date: string, n: number): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return toDateKey(new Date(y, m - 1, d + n));
 }

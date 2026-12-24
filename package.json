@@ -8,17 +8,21 @@
   "scripts": {
     "build:main": "tsc -p tsconfig.main.json",
     "build:renderer": "vite build",
-    "build": "npm run build:main && npm run build:renderer",
+    "build": "npm run build:main && npm run build:renderer && npm run build:mobile",
     "dev": "concurrently -k -n vite,main -c cyan,magenta \"vite\" \"npm run dev:main\"",
-    "dev:main": "npm run build:main && cross-env GPS_WIDGET_DEV=1 electron .",
+    "dev:main": "npm run build:main && npm run build:mobile && cross-env GPS_WIDGET_DEV=1 electron .",
     "start": "npm run build && electron .",
-    "pack": "npm run build && electron-builder --win --dir",
-    "dist": "npm run build && electron-builder --win",
-    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit"
+    "pack": "npm run preflight && npm run fetch:model && npm run build && electron-builder --win --dir",
+    "dist": "npm run preflight && npm run fetch:model && npm run build && electron-builder --win",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.mobile.json --noEmit",
+    "build:mobile": "vite build --config vite.mobile.config.ts",
+    "fetch:model": "node scripts/fetch-model.mjs",
+    "preflight": "node scripts/preflight.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
-    "chokidar": "^3.6.0"
+    "chokidar": "^3.6.0",
+    "sherpa-onnx-node": "^2.0.4"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",
@@ -53,6 +57,16 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
-    }
+    },
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-node/**",
+      "node_modules/sherpa-onnx-win-*/**"
+    ],
+    "extraResources": [
+      {
+        "from": "models/speech",
+        "to": "model"
+      }
+    ]
   }
 }
