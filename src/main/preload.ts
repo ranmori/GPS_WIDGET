@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { SettingsPayload, SystemStatus, TodayFile, VoiceNote } from '../shared/types';
+import type {
+  ModelStatus,
+  SettingsPayload,
+  SystemStatus,
+  TodayFile,
+  UpdateStatus,
+  VoiceNote
+} from '../shared/types';
 import type { ServerStatus } from './server';
 
 /** What `today:add` answers: the new day file, and the id it gave the task. */
@@ -76,6 +83,34 @@ const api = {
   /** Recorded mono 16 kHz samples in; the words heard out. */
   transcribe: (samples: Float32Array): Promise<{ text: string; error: string | null }> =>
     ipcRenderer.invoke('voice:transcribe', samples),
+  /**
+   * The speech model, fetched on demand rather than bundled: it is ~640 MB and
+   * only the people who turn voice notes on need it at all.
+   */
+  modelStatus: (): Promise<ModelStatus> => ipcRenderer.invoke('model:status'),
+  /** Resolves when the whole model is down — follow `onModel` for progress. */
+  downloadModel: (): Promise<ModelStatus> => ipcRenderer.invoke('model:download'),
+  cancelModel: (): Promise<ModelStatus> => ipcRenderer.invoke('model:cancel'),
+  removeModel: (): Promise<ModelStatus> => ipcRenderer.invoke('model:remove'),
+  onModel: (handler: (status: ModelStatus) => void): (() => void) => {
+    const listener = (_e: unknown, status: ModelStatus) => handler(status);
+    ipcRenderer.on('model:changed', listener);
+    return () => ipcRenderer.removeListener('model:changed', listener);
+  },
+  /**
+   * Updates. Checked on a timer, but never downloaded or installed without
+   * being asked: this is a widget that launches with Windows, and it should
+   * not decide on its own to spend bandwidth or close itself.
+   */
+  updateStatus: (): Promise<UpdateStatus> => ipcRenderer.invoke('update:status'),
+  checkForUpdate: (): Promise<UpdateStatus> => ipcRenderer.invoke('update:check'),
+  downloadUpdate: (): Promise<UpdateStatus> => ipcRenderer.invoke('update:download'),
+  installUpdate: (): Promise<UpdateStatus> => ipcRenderer.invoke('update:install'),
+  onUpdate: (handler: (status: UpdateStatus) => void): (() => void) => {
+    const listener = (_e: unknown, status: UpdateStatus) => handler(status);
+    ipcRenderer.on('update:changed', listener);
+    return () => ipcRenderer.removeListener('update:changed', listener);
+  },
   addNote: (text: string): Promise<NoteResult> => ipcRenderer.invoke('voice:add', text),
   listNotes: (): Promise<VoiceNote[]> => ipcRenderer.invoke('voice:list'),
   discardNote: (id: string): Promise<VoiceNote[]> => ipcRenderer.invoke('voice:discard', id),

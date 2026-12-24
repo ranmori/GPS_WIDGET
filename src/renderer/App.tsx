@@ -2,16 +2,30 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type {
   DraftTask,
   MobileStatus,
+  ModelStatus,
   Settings,
   SettingsPayload,
   TodayFile,
   SystemStatus,
   TodayItem,
+  UpdateStatus,
   VoiceNote
 } from '../shared/types';
 import Pet, { petMood } from './Pet';
 import { VoiceButton, VoicePanel } from './Voice';
 import { DAY_FMT, dateFromKey, dueLabel } from '../shared/format';
+
+/** Bytes as a size somebody can read, for a download measured in hundreds of MB. */
+function gib(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  return `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+/** How far the model download has got, 0–100, with no divide by zero at the start. */
+function percentOf(model: ModelStatus): number {
+  if (!model.total) return 0;
+  return Math.min(100, Math.round((model.received / model.total) * 100));
+}
 
 /**
  * The widget's only timer: the clock, aligned to the next minute and running
@@ -321,6 +335,16 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   /** The hotkey and launch-at-login, which fail outside the window. */
   const [system, setSystem] = useState<SystemStatus | null>(null);
+  /** The speech model: absent until someone asks for it, then ~640 MB. */
+  const [model, setModel] = useState<ModelStatus>({
+    state: 'missing',
+    received: 0,
+    total: 0,
+    file: null,
+    error: null
+  });
+  /** Whether a newer version has been published. */
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
   /** Voice notes waiting to be reviewed. */
   const [notes, setNotes] = useState<VoiceNote[]>([]);
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -360,6 +384,19 @@ export default function App() {
   useEffect(() => {
     void window.todayApi.systemStatus().then(setSystem);
     return window.todayApi.onSystem(setSystem);
+  }, []);
+
+  // The speech model and the update check both report progress from the main
+  // process, where the work actually happens — a download survives the panel
+  // being closed, and reopening it picks the progress back up.
+  useEffect(() => {
+    void window.todayApi.modelStatus().then(setModel);
+    return window.todayApi.onModel(setModel);
+  }, []);
+
+  useEffect(() => {
+    void window.todayApi.updateStatus().then(setUpdate);
+    return window.todayApi.onUpdate(setUpdate);
   }, []);
 
   // Voice notes: what is waiting now, and anything that arrives from a phone
@@ -986,13 +1023,82 @@ export default function App() {
             </label>
 
             {settings.voice.enabled && (
-              <div className="panel-hint">
-                🎤 in the strip opens a box. <strong>Record</strong> listens and transcribes
-                it here on this PC; <strong>Win+H</strong> is Windows' own voice typing, if you
-                prefer it. Either way the words land in the box, and the widget splits them into
-                tasks and asks you about each one. Your phone can send one too, using its
-                keyboard's dictation. Nothing is transcribed anywhere but on your own devices.
-              </div>
+              <>
+                <div className="panel-hint">
+                  🎤 in the strip opens a box. <strong>Record</strong> listens and transcribes
+                  it here on this PC; <strong>Win+H</strong> is Windows' own voice typing, if you
+                  prefer it. Either way the words land in the box, and the widget splits them into
+                  tasks and asks you about each one. Your phone can send one too, using its
+                  keyboard's dictation. Nothing is transcribed anywhere but on your own devices.
+                </div>
+
+                {/*
+                  The speech model is not part of the download: it is ~640 MB,
+                  and only Record needs it. Win+H and the phone's own keyboard
+                  work without it, so this is an offer rather than a demand.
+                */}
+                {model.state === 'ready' ? (
+                  <div className="choices">
+                    <span className="panel-hint model-state">
+                      Speech model ready · {gib(model.total)}
+                    </span>
+                    <button
+                      type="button"
+                      className="panel-ghost"
+                      title="Record stops working; Win+H and the phone keep working"
+                      onClick={() => void window.todayApi.removeModel().then(setModel)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : model.state === 'downloading' ? (
+                  <>
+                    <div
+                      className="model-bar"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={percentOf(model)}
+                    >
+                      <div className="model-bar-fill" style={{ width: `${percentOf(model)}%` }} />
+                    </div>
+                    <div className="choices">
+                      <span className="panel-hint model-state">
+                        {model.total
+                          ? `${gib(model.received)} of ${gib(model.total)}`
+                          : 'Starting…'}
+                      </span>
+                      <button
+                        type="button"
+                        className="panel-ghost"
+                        onClick={() => void window.todayApi.cancelModel().then(setModel)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <div className="panel-hint">
+                      You can close this panel — it keeps going. A file that finishes is kept,
+                      but the one in flight starts again, and the first one is most of the
+                      download.
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="panel-ghost"
+                      onClick={() => void window.todayApi.downloadModel().then(setModel)}
+                    >
+                      Download the speech model (640 MB)
+                    </button>
+                    <div className="panel-hint">
+                      Needed only for <strong>Record</strong>. One download, kept in your data
+                      folder, and transcription then happens entirely on this PC.
+                    </div>
+                  </>
+                )}
+                {model.error && <div className="panel-error">{model.error}</div>}
+              </>
             )}
 
             <label className="toggle">
@@ -1068,6 +1174,93 @@ export default function App() {
                   summary.
                 </div>
               </>
+            )}
+
+            {/*
+              Updates. Last in the panel on purpose: it is the row you want
+              once, not the one you want in the way every time. An unpacked or
+              development build reports 'unsupported' and shows only its
+              version, because there is no channel to ask.
+            */}
+            {update && (
+              <div className="panel-section">
+                {update.state === 'ready' ? (
+                  <>
+                    <div className="choices">
+                      <span className="panel-hint model-state">
+                        Version {update.version} is ready
+                      </span>
+                      <button
+                        type="button"
+                        className="panel-ghost"
+                        onClick={() => void window.todayApi.installUpdate()}
+                      >
+                        Restart and install
+                      </button>
+                    </div>
+                    <div className="panel-hint">
+                      Your plan and settings are untouched by an update — they live in the data
+                      folder, not in the app.
+                    </div>
+                  </>
+                ) : update.state === 'downloading' ? (
+                  <>
+                    <div
+                      className="model-bar"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={update.percent}
+                    >
+                      <div className="model-bar-fill" style={{ width: `${update.percent}%` }} />
+                    </div>
+                    <span className="panel-hint model-state">
+                      Downloading version {update.version} · {update.percent}%
+                    </span>
+                  </>
+                ) : update.state === 'available' ? (
+                  <div className="choices">
+                    <span className="panel-hint model-state">
+                      Version {update.version} is available
+                    </span>
+                    <button
+                      type="button"
+                      className="panel-ghost"
+                      onClick={() => void window.todayApi.downloadUpdate().then(setUpdate)}
+                    >
+                      Download
+                    </button>
+                  </div>
+                ) : (
+                  <div className="choices">
+                    <span className="panel-hint model-state">
+                      Version {update.current}
+                      {update.state === 'unsupported'
+                        ? ' · not an installed build'
+                        : update.state === 'checking'
+                          ? ' · checking…'
+                          : update.checkedAt && update.state === 'idle'
+                            ? ' · up to date'
+                            : ''}
+                    </span>
+                    {update.state !== 'unsupported' && (
+                      <button
+                        type="button"
+                        className="panel-ghost"
+                        disabled={update.state === 'checking'}
+                        onClick={() => void window.todayApi.checkForUpdate().then(setUpdate)}
+                      >
+                        Check now
+                      </button>
+                    )}
+                  </div>
+                )}
+                {update.error && update.state === 'error' && (
+                  <div className="panel-hint">
+                    Could not check for updates — {update.error}
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="panel-hint">

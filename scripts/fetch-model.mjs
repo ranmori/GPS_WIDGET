@@ -1,20 +1,25 @@
 /**
  * Fetch the speech model the widget transcribes with.
  *
- * The model is ~640 MB, so it is not kept in git. The installer bundles it
- * (see `build.extraResources` in package.json), which means whoever you hand
- * the installer to never downloads anything — but it has to be on the machine
- * that *builds* the installer, and that is what this script is for.
+ * The model is ~640 MB, so it is not kept in git, and no longer in the
+ * installer either: bundling it made the installer 554 MB for everybody,
+ * including everybody who never turns voice notes on. The app now fetches it
+ * on demand — src/main/model.ts — into the data folder.
+ *
+ * So this script is for development only:
  *
  *   npm run fetch:model
  *
+ * It puts the model in .\models\speech, which engine.ts looks in when the app
+ * is not packaged, so `npm run dev` can transcribe without going through the
+ * Settings panel. It is deliberately no longer part of `npm run dist`.
+ *
  * Every file is checked against the hash Hugging Face publishes before it is
- * kept. These files are redistributed to other people inside the installer, so
- * "it downloaded without an error" is not good enough: a truncated or swapped
- * file should fail here, loudly, and not silently ship.
+ * kept, the same as the in-app download: a truncated encoder does not announce
+ * itself, it just transcribes badly.
  *
  * Re-running is cheap: a file already present and matching its hash is left
- * alone, so this is safe to call from a build script.
+ * alone.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';

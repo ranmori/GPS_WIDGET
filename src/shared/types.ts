@@ -293,3 +293,38 @@ export interface SettingsPayload {
   /** Fields that did not parse, shown in the card's warnings strip. */
   warnings: string[];
 }
+
+/**
+ * The speech model's state, for the Settings panel.
+ *
+ * `received` and `total` are bytes. While downloading they are the progress so
+ * far and the size of the whole model; when ready they are both its size on
+ * disk, so one row can show either without a second shape.
+ */
+export interface ModelStatus {
+  state: 'missing' | 'downloading' | 'ready';
+  received: number;
+  total: number;
+  /** The file being fetched right now, so a long download says what it is doing. */
+  file: string | null;
+  error: string | null;
+}
+
+/**
+ * Whether a newer version has been published, and how far its download got.
+ *
+ * `idle` covers both "not looked yet" and "nothing new", told apart by
+ * `checkedAt`. A development run never leaves `unsupported`.
+ */
+export interface UpdateStatus {
+  state: 'unsupported' | 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error';
+  /** The version on offer, when there is one. */
+  version: string | null;
+  /** The version running now. */
+  current: string;
+  /** Download progress, 0–100. */
+  percent: number;
+  /** When the last check finished, as an ISO string. */
+  checkedAt: string | null;
+  error: string | null;
+}

@@ -2,9 +2,9 @@
  * The local speech engine.
  *
  * Audio recorded in the card is turned into text here, by sherpa-onnx running
- * a Whisper base.en model, in this process, on this machine. Nothing is sent
- * anywhere — which is the promise the README makes, and the reason the model
- * is bundled with the installer rather than fetched on first use.
+ * in this process, on this machine. Nothing is sent anywhere — which is the
+ * promise the README makes. The model itself is fetched once, on demand, by
+ * src/main/model.ts; after that nothing about voice notes touches the network.
  *
  * The engine is loaded the first time something is actually transcribed, not
  * at startup: it costs a second or two and a few hundred MB of address space,
@@ -17,6 +17,7 @@ import vm from 'node:vm';
 import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
+import { downloadedModelDir } from './model';
 
 /**
  * The three files a model is made of, found by shape rather than by name.
@@ -111,24 +112,38 @@ function keepWarm(): void {
 }
 
 /**
- * Where the model lives.
+ * Where the model might be, best first.
  *
- * Packaged, it sits beside the app as an extra resource, unpacked — ONNX files
- * cannot be read from inside app.asar. In development it is whatever
- * `npm run fetch:model` put in the repo.
+ * The data folder is where a download puts it, and the one that matters: the
+ * model is no longer bundled, because doing so made the installer 554 MB for
+ * everyone including the people who never turn voice notes on.
+ *
+ * `resourcesPath` is kept as a second place to look so that re-adding
+ * `extraResources` to package.json is all it takes to go back to a bundled
+ * build — useful for handing the app to someone with no usable connection.
+ * Either way it must be unpacked: ONNX files cannot be read from inside
+ * app.asar. Third is the repo, for `npm run fetch:model` during development.
  */
+function modelDirs(): string[] {
+  return [
+    downloadedModelDir(),
+    ...(app.isPackaged
+      ? [path.join(process.resourcesPath, 'model')]
+      : [path.join(app.getAppPath(), 'models', 'speech')])
+  ];
+}
+
+/** The first of those that actually holds a model, or the download location. */
 export function modelDir(): string {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, 'model')
-    : path.join(app.getAppPath(), 'models', 'speech');
+  return modelDirs().find((dir) => findParts(dir)) ?? downloadedModelDir();
 }
 
 /** Whether a note could be transcribed right now, and if not, why not in words. */
 export function engineProblem(): string | null {
   if (engine) return null;
-  if (!findParts(modelDir())) {
+  if (!modelDirs().some((dir) => findParts(dir))) {
     return app.isPackaged
-      ? 'The speech model is missing from this install'
+      ? 'The speech model has not been downloaded yet — Settings → Voice notes'
       : 'The speech model is not downloaded yet — run npm run fetch:model';
   }
   return null;

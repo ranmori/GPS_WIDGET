@@ -15,12 +15,14 @@ import fs from 'fs';
 import path from 'path';
 import type { FSWatcher } from 'chokidar';
 import type {
+  ModelStatus,
   SettingsPayload,
   ShortcutStatus,
   StartupStatus,
   SystemStatus,
   TodayFile,
   TodayItem,
+  UpdateStatus,
   WindowState
 } from '../shared/types';
 import {
@@ -57,7 +59,16 @@ import {
   stopServer,
   type ServerStatus
 } from './server';
-import { engineProblem, transcribe } from './engine';
+import { engineProblem, transcribe, unload as unloadEngine } from './engine';
+import { cancelDownload, downloadModel, modelStatus, removeModel } from './model';
+import {
+  checkForUpdate,
+  downloadUpdate,
+  installUpdate,
+  startUpdates,
+  stopUpdates,
+  updateStatus
+} from './updater';
 
 import { addNote, discardNote, listNotes, resplit } from './voice';
 import { refreshReminders, startReminders, stopReminders } from './reminders';
@@ -385,6 +396,16 @@ function sendVoice(): void {
   if (win && !win.isDestroyed()) win.webContents.send('voice:changed', listNotes());
 }
 
+/** Progress while the speech model is being fetched, for the Settings panel. */
+function sendModel(status: ModelStatus): void {
+  if (win && !win.isDestroyed()) win.webContents.send('model:changed', status);
+}
+
+/** Whether there is a newer version, and how its download is going. */
+function sendUpdate(status: UpdateStatus): void {
+  if (win && !win.isDestroyed()) win.webContents.send('update:changed', status);
+}
+
 /** Remembered across restarts, so the choice sticks. */
 function setAlwaysOnTop(on: boolean): void {
   state = { ...state, alwaysOnTop: on };
@@ -427,6 +448,42 @@ function registerIpc(): void {
 
   /** Whether the card can offer a record button, and if not, why not. */
   ipcMain.handle('voice:engine', () => ({ problem: engineProblem() }));
+
+  /**
+   * The speech model, which is fetched on demand rather than bundled.
+   *
+   * `model:download` answers only when the whole thing is finished, which is
+   * several minutes; the panel follows it through 'model:changed' instead of
+   * waiting on this, and the final status is returned for the caller that does.
+   */
+  ipcMain.handle('model:status', () => modelStatus());
+  ipcMain.handle('model:download', async () => {
+    const status = await downloadModel(sendModel);
+    // The record button is gated on engineProblem(), which has just changed.
+    sendVoice();
+    return status;
+  });
+  ipcMain.handle('model:cancel', () => {
+    cancelDownload();
+    return modelStatus();
+  });
+  ipcMain.handle('model:remove', () => {
+    // Windows will not delete a file that is mapped into a live process, and
+    // the engine keeps the model loaded for a few minutes after the last note.
+    unloadEngine();
+    const status = removeModel();
+    sendVoice();
+    return status;
+  });
+
+  /** Updates: checked automatically, downloaded and installed only on request. */
+  ipcMain.handle('update:status', () => updateStatus());
+  ipcMain.handle('update:check', () => checkForUpdate());
+  ipcMain.handle('update:download', () => downloadUpdate());
+  ipcMain.handle('update:install', () => {
+    installUpdate();
+    return updateStatus();
+  });
 
   /**
    * Recorded audio in, words out.
@@ -766,6 +823,7 @@ if (!app.requestSingleInstanceLock()) {
       onClick: () => showWindow()
     });
     scheduleMidnight();
+    startUpdates(sendUpdate);
     watcher = watchData(() => currentDate, push, applySettings);
     registerShortcut();
     powerMonitor.on('resume', registerShortcut);
@@ -776,6 +834,9 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {});
   app.on('before-quit', () => {
     stopReminders();
+    stopUpdates();
+    // A half-finished model would otherwise leave a .part file behind.
+    cancelDownload();
     if (saveTimer) clearTimeout(saveTimer);
     saveState(state);
     globalShortcut.unregisterAll();

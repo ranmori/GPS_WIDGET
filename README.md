@@ -1,10 +1,15 @@
 # GPS Widget
 
 A small always-on-top "Things to do Today" widget for Windows, driven entirely
-by plain files. No database and no accounts. It makes no network calls either,
-unless you turn on [phone access](#phone-access) — and then only to your own
-phone, on your own Wi-Fi. [Voice notes](#voice-notes) are transcribed on your
-own PC, so your speech never leaves it either.
+by plain files. No database and no accounts.
+
+Your plan never leaves your PC, and nothing about it is ever uploaded. The
+widget talks to the network in exactly three places, all of them visible:
+[phone access](#phone-access), which serves your own phone on your own Wi-Fi
+and is off by default; a one-off download of the [speech model](#voice-notes)
+from Hugging Face, if you ask for it; and an [update check](#updates) against
+this repo's releases. [Voice notes](#voice-notes) are transcribed on your own
+PC, so your speech never leaves it either.
 
 ## Using this yourself
 
@@ -17,15 +22,23 @@ git clone <this repo> gps-widget
 cd gps-widget
 npm install
 npm start           # build + run
-npm run fetch:model # the speech model, ~640 MB, once
+npm run fetch:model # the speech model, ~640 MB — development only, optional
 npm run dist        # a real installer in .\release (NSIS, per-user, no admin)
+npm run release     # the same, published to GitHub Releases
 ```
 
-`npm run dist` fetches the model itself if it is not there, so the installer
-always contains it — the person you hand it to downloads nothing. Each file is
-checked against the hash Hugging Face publishes before it is kept. Running the
-widget without the model is fine too: the **Record** button simply does not
-appear, and <kbd>Win</kbd>+<kbd>H</kbd> still works.
+The installer is about **70 MB**. The speech model is not in it: it is ~640 MB,
+and only the **Record** button needs it, so the app offers to fetch it the
+first time you turn voice notes on (⚙ → **Voice notes** → **Download the speech
+model**). It lands in your data folder, is checked against the hash Hugging
+Face publishes as it arrives, and survives app updates. Everything else about
+voice notes works without it: <kbd>Win</kbd>+<kbd>H</kbd> is Windows' own voice
+typing, and your phone's keyboard has dictation of its own.
+
+`npm run fetch:model` is only for development — it puts the model in
+`.\models\speech`, where a `npm run dev` build looks for it, so you can test
+**Record** without going through the panel. It is deliberately not part of
+`npm run dist`.
 
 On the first run it creates `%USERPROFILE%\gps-widget\data`, copies the
 template plan into `gps\<this month>.md` and writes a `settings.json` you can
@@ -36,6 +49,33 @@ anything else. Launch-at-login is **off** until you turn it on in
 `npm run dist` has no app icon of its own yet — `assets\` only holds the tray
 image, so the installer and window use Electron's default until an
 `assets\icon.ico` is added and named under `build.win.icon`.
+
+## Updates
+
+The widget checks GitHub for a newer release 30 seconds after it starts and
+every six hours after that, and shows what it found at the bottom of the
+Settings panel. It never downloads or installs anything on its own: a widget
+that launches with Windows should not decide by itself to spend your bandwidth
+or close itself while you are reading your plan. An update replaces the app
+only — your plan, settings and downloaded model all live in the data folder and
+are not touched.
+
+To publish one, bump `version` in `package.json` and run:
+
+```powershell
+$env:GH_TOKEN = "<a token with repo scope>"
+npm run release
+```
+
+That uploads the installer **and `latest.yml`** to a draft GitHub release;
+publish the draft and running copies will see it on their next check. Without
+`latest.yml` nothing is detected, which is the usual reason an update appears
+to do nothing.
+
+The installer is not code-signed, so Windows SmartScreen will warn about it —
+yours and everyone else's. Until there is a certificate, whoever installs it
+has to click **More info → Run anyway**, and that is worth saying out loud
+rather than letting them think it is malware.
 
 ## Make it yours without opening a file
 

@@ -1,8 +1,10 @@
 import type {
   MobileStatus,
+  ModelStatus,
   SettingsPayload,
   SystemStatus,
   TodayFile,
+  UpdateStatus,
   VoiceNote
 } from '../shared/types';
 
@@ -51,6 +53,16 @@ declare global {
       onSystem(handler: (status: SystemStatus) => void): () => void;
       voiceEngine(): Promise<{ problem: string | null }>;
       transcribe(samples: Float32Array): Promise<{ text: string; error: string | null }>;
+      modelStatus(): Promise<ModelStatus>;
+      downloadModel(): Promise<ModelStatus>;
+      cancelModel(): Promise<ModelStatus>;
+      removeModel(): Promise<ModelStatus>;
+      onModel(handler: (status: ModelStatus) => void): () => void;
+      updateStatus(): Promise<UpdateStatus>;
+      checkForUpdate(): Promise<UpdateStatus>;
+      downloadUpdate(): Promise<UpdateStatus>;
+      installUpdate(): Promise<UpdateStatus>;
+      onUpdate(handler: (status: UpdateStatus) => void): () => void;
       addNote(text: string): Promise<NoteResult>;
       listNotes(): Promise<VoiceNote[]>;
       discardNote(id: string): Promise<VoiceNote[]>;

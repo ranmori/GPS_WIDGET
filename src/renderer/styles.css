@@ -713,3 +713,50 @@ h1 {
   background: var(--accent-to);
   transition: width 90ms linear;
 }
+
+/* ---- the speech model download, and the update row ---- */
+
+/*
+ * A progress bar, used by both. The model is ~640 MB and an update is ~70 MB,
+ * so in each case a number alone leaves you wondering whether it has stalled.
+ */
+.model-bar {
+  margin-top: 8px;
+  height: 4px;
+  border-radius: 999px;
+  background: #2c2c2e;
+  overflow: hidden;
+}
+
+.model-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-from), var(--accent-to));
+  /* Eased, so the four-times-a-second progress messages do not look jumpy. */
+  transition: width 240ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .model-bar-fill { transition: none; }
+}
+
+/* Takes the free space in a .choices row so the button sits at the far end. */
+.model-state {
+  margin-top: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Sets the updates row apart from the settings above it. */
+.panel-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #2c2c2e;
+}
+
+.panel-ghost:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.panel-ghost:disabled:hover { color: var(--muted); }
